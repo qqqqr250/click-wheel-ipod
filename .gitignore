@@ -6,3 +6,8 @@ local.properties
 .idea/
 .kotlin/
 captures/
+
+# Signing material
+*.jks
+*.keystore
+keystore/

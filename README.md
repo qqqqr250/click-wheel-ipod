@@ -8,6 +8,11 @@
 
 A classic click-wheel iPod music player for Android — built with Kotlin and Jetpack Compose.
 
+## Install
+
+Download the signed APK from the [latest release](https://github.com/qqqqr250/click-wheel-ipod/releases/latest)
+and open it on your phone (allow installing from this source when prompted). Android 8.0+ required.
+
 ## Features
 
 - **Working click wheel** — drag around the ring to scroll, tap MENU / ◀◀ / ▶▶ / ▶❙❙, center button to select
@@ -39,6 +44,25 @@ source ./env.sh
 ```
 
 APK output: `app/build/outputs/apk/debug/app-debug.apk`
+
+### Release build
+
+Release builds are signed when signing details are present in `local.properties`
+(which is git-ignored — the keystore itself is never committed):
+
+```properties
+RELEASE_STORE_FILE=/absolute/path/to/keystore.jks
+RELEASE_STORE_PASSWORD=…
+RELEASE_KEY_ALIAS=…
+RELEASE_KEY_PASSWORD=…
+```
+
+```bash
+source ./env.sh
+./gradlew assembleRelease
+```
+
+APK output: `app/build/outputs/apk/release/app-release.apk`
 
 ## Run on your phone
 
@@ -76,3 +100,7 @@ adb shell content call --uri content://media --method scan_volume --arg external
 - Minimum Android version: 8.0 (API 26). Target: Android 15 (API 35).
 - Everything runs on built-in Android APIs: `MediaStore` for the library,
   `MediaPlayer` for playback, a foreground service for background audio.
+
+## License
+
+[MIT](LICENSE)
