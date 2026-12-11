@@ -6,6 +6,9 @@
 
 # iPod for Android
 
+[![Latest release](https://img.shields.io/github/v/release/qqqqr250/click-wheel-ipod?display_name=tag&sort=semver)](https://github.com/qqqqr250/click-wheel-ipod/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/qqqqr250/click-wheel-ipod)](LICENSE)
+
 A classic click-wheel iPod music player for Android — built with Kotlin and Jetpack Compose.
 
 ## Install
