@@ -1,0 +1,78 @@
+<p align="center">
+  <img src="docs/screenshot-home.png" width="320" alt="iPod home menu" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshot-now-playing.png" width="320" alt="Now Playing" />
+</p>
+
+# iPod for Android
+
+A classic click-wheel iPod music player for Android — built with Kotlin and Jetpack Compose.
+
+## Features
+
+- **Working click wheel** — drag around the ring to scroll, tap MENU / ◀◀ / ▶▶ / ▶❙❙, center button to select
+- **Classic menus** — Music → Songs · Artists · Albums, Shuffle Songs, Now Playing, Settings
+- **Plays your music** — reads songs from the device through MediaStore; no third-party libraries
+- **Now Playing screen** — album art, progress bar, elapsed / total time, shuffle indicator
+- **Volume by wheel** — turn the wheel on the Now Playing screen to change volume
+- **Background playback** — notification with previous / play-pause / next, pauses when headphones unplug
+- **Real battery indicator** in the status bar
+- **Exits like a device** — MENU and the Android back button walk back through menus
+
+## Controls
+
+| Wheel part | Action |
+| --- | --- |
+| Center button | Select / play-pause on Now Playing |
+| MENU (top) | Go back one menu |
+| ◀◀ / ▶▶ (left / right) | Previous / next track |
+| ▶❙❙ (bottom) | Play / pause |
+| Drag the ring | Scroll lists; adjust volume on Now Playing |
+
+## Build
+
+The toolchain is installed locally in `~/toolchains` (JDK 17 + Android SDK, no root required).
+
+```bash
+source ./env.sh
+./gradlew assembleDebug          # or: $GRADLE --no-daemon :app:assembleDebug
+```
+
+APK output: `app/build/outputs/apk/debug/app-debug.apk`
+
+## Run on your phone
+
+1. On the phone: Settings → About phone → tap *Build number* 7× to enable developer options.
+2. Settings → Developer options → enable **USB debugging**.
+3. Connect the phone by USB, accept the debugging prompt, then:
+
+```bash
+source ./env.sh
+./run.sh          # builds, installs and launches on the connected device
+```
+
+## Run in the emulator
+
+An Android 11 (API 30) AVD named `ipod30` is already set up:
+
+```bash
+./tools/start-emulator.sh     # windowed emulator, first boot takes a few minutes
+./run.sh                      # install and launch
+```
+
+Demo audio (three short tones) can be generated and pushed with:
+
+```bash
+python3 tools/make_demo_music.py /tmp/demo-music
+adb push /tmp/demo-music/. /sdcard/Music/
+adb shell content call --uri content://media --method scan_volume --arg external_primary
+```
+
+## Notes
+
+- On first launch the app asks for music access (`READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE`).
+- Songs come from the system media library, so music must be on the device
+  (copy files into the phone's Music folder).
+- Minimum Android version: 8.0 (API 26). Target: Android 15 (API 35).
+- Everything runs on built-in Android APIs: `MediaStore` for the library,
+  `MediaPlayer` for playback, a foreground service for background audio.
