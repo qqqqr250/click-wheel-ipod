@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +44,13 @@ import androidx.core.content.ContextCompat
 import com.ipod.player.data.Album
 import com.ipod.player.data.MusicLibrary
 import com.ipod.player.data.Song
+import com.ipod.player.data.YouTubeMusicApi
+import com.ipod.player.data.YouTubePlaylist
+import com.ipod.player.data.YouTubeStore
 import com.ipod.player.player.Player
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 
@@ -114,6 +120,10 @@ fun IpodApp() {
         nav.add(NavEntry(target))
     }
 
+    fun goBack() {
+        if (nav.size > 1) nav.removeAt(nav.lastIndex)
+    }
+
     fun playQueue(list: List<Song>, index: Int, shuffle: Boolean = false) {
         if (list.isEmpty()) return
         Player.play(list, index, shuffle)
@@ -122,23 +132,197 @@ fun IpodApp() {
         }
     }
 
+    // YouTube Music playlist import ------------------------------------------------
+
+    val youtubeStore = remember { YouTubeStore(context) }
+    val coroutineScope = rememberCoroutineScope()
+    var youtubeApiKey by remember { mutableStateOf(youtubeStore.apiKey) }
+    var youtubePlaylists by remember { mutableStateOf(youtubeStore.loadPlaylists()) }
+    var youtubeDialog by remember { mutableStateOf<YouTubeDialog?>(null) }
+    var youtubeBusy by remember { mutableStateOf<String?>(null) }
+    var promptImportAfterKey by remember { mutableStateOf(false) }
+
+    fun showYouTubeError(error: Exception) {
+        youtubeDialog = YouTubeDialog.Error(
+            error.message?.takeIf { it.isNotBlank() }
+                ?: "Something went wrong talking to YouTube. Try again."
+        )
+    }
+
+    fun saveYouTubePlaylists(playlists: List<YouTubePlaylist>) {
+        youtubePlaylists = playlists.sortedBy { it.title.lowercase() }
+        youtubeStore.savePlaylists(youtubePlaylists)
+    }
+
+    fun importPlaylist(raw: String) {
+        val playlistId = YouTubeMusicApi.parsePlaylistId(raw)
+        if (playlistId == null) {
+            youtubeDialog = YouTubeDialog.Error(
+                "That doesn't look like a playlist link. Copy the playlist link " +
+                    "from YouTube Music and try again."
+            )
+            return
+        }
+        if (youtubeApiKey.isBlank()) {
+            youtubeDialog = YouTubeDialog.ApiKeyRequired
+            return
+        }
+
+        youtubeDialog = null
+        youtubeBusy = "Importing playlist…"
+        coroutineScope.launch {
+            try {
+                val playlist = YouTubeMusicApi.fetchPlaylist(context, playlistId, youtubeApiKey)
+                saveYouTubePlaylists(
+                    youtubePlaylists.filterNot { it.id == playlist.id } + playlist
+                )
+                open(Screen.YouTubePlaylistTracks(playlist.id, playlist.title))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showYouTubeError(e)
+            } finally {
+                youtubeBusy = null
+            }
+        }
+    }
+
+    fun refreshPlaylist(playlist: YouTubePlaylist) {
+        if (youtubeApiKey.isBlank()) {
+            youtubeDialog = YouTubeDialog.ApiKeyRequired
+            return
+        }
+
+        youtubeBusy = "Refreshing playlist…"
+        coroutineScope.launch {
+            try {
+                val updated = YouTubeMusicApi.fetchPlaylist(context, playlist.id, youtubeApiKey)
+                saveYouTubePlaylists(
+                    youtubePlaylists.map { if (it.id == updated.id) updated else it }
+                )
+
+                val topEntry = nav.lastOrNull()
+                val topScreen = topEntry?.screen
+                if (topScreen is Screen.YouTubePlaylistTracks &&
+                    topScreen.playlistId == updated.id &&
+                    topScreen.title != updated.title
+                ) {
+                    val replacement = NavEntry(
+                        Screen.YouTubePlaylistTracks(updated.id, updated.title)
+                    )
+                    replacement.index = topEntry.index
+                    replacement.start = topEntry.start
+                    nav[nav.lastIndex] = replacement
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showYouTubeError(e)
+            } finally {
+                youtubeBusy = null
+            }
+        }
+    }
+
+    fun removePlaylist(playlist: YouTubePlaylist) {
+        youtubeDialog = null
+        saveYouTubePlaylists(youtubePlaylists.filterNot { it.id == playlist.id })
+        val top = nav.lastOrNull()?.screen
+        if (top is Screen.YouTubePlaylistTracks && top.playlistId == playlist.id) {
+            goBack()
+        }
+    }
+
+    fun saveYouTubeApiKey(key: String) {
+        val trimmed = key.trim()
+        youtubeApiKey = trimmed
+        youtubeStore.apiKey = trimmed
+        youtubeDialog = if (trimmed.isNotBlank() && promptImportAfterKey) {
+            YouTubeDialog.Import
+        } else {
+            null
+        }
+        promptImportAfterKey = false
+    }
+
+    fun pauseLocalForYouTube() {
+        if (Player.isPlaying) Player.pause()
+    }
+
+    val youtube = YouTubeActions(
+        playlists = youtubePlaylists,
+        hasApiKey = youtubeApiKey.isNotBlank(),
+        onImport = {
+            youtubeDialog = if (youtubeApiKey.isBlank()) {
+                YouTubeDialog.ApiKeyRequired
+            } else {
+                YouTubeDialog.Import
+            }
+        },
+        onApiKey = {
+            promptImportAfterKey = false
+            youtubeDialog = YouTubeDialog.ApiKey
+        },
+        onOpenApp = {
+            pauseLocalForYouTube()
+            YouTubeLinks.openApp(context)
+        },
+        onOpenPlaylist = { playlist ->
+            pauseLocalForYouTube()
+            YouTubeLinks.openPlaylist(context, playlist.id)
+        },
+        onOpenTrack = { playlist, track ->
+            pauseLocalForYouTube()
+            YouTubeLinks.openTrack(context, track.videoId, playlist.id)
+        },
+        onRefresh = ::refreshPlaylist,
+        onDelete = { youtubeDialog = YouTubeDialog.Delete(it) },
+    )
+
+    val youtubeSubtitle = when {
+        !youtube.hasApiKey -> "Set up"
+        youtubePlaylists.isEmpty() -> "Import playlist"
+        else -> countLabel(youtubePlaylists.size)
+    }
+
     val currentSong = Player.current
 
     val rows: List<MenuRow> = if (!granted) {
-        listOf(
-            MenuRow(
-                title = "Allow Music Access",
-                subtitle = if (permissionAttempts >= 2) {
-                    "Open settings to allow access"
-                } else {
-                    "iPod needs your music library"
-                },
-                chevron = true,
-                onClick = {
-                    if (permissionAttempts >= 2) openAppSettings(context) else requestPermissions()
-                },
+        buildList {
+            add(
+                MenuRow(
+                    title = "Allow Music Access",
+                    subtitle = if (permissionAttempts >= 2) {
+                        "Open settings to allow access"
+                    } else {
+                        "iPod needs your music library"
+                    },
+                    chevron = true,
+                    onClick = {
+                        if (permissionAttempts >= 2) {
+                            openAppSettings(context)
+                        } else {
+                            requestPermissions()
+                        }
+                    },
+                )
             )
-        )
+            add(
+                MenuRow(
+                    title = "YouTube Music",
+                    subtitle = youtubeSubtitle,
+                    chevron = true,
+                    onClick = { open(Screen.YouTube) },
+                )
+            )
+            add(
+                MenuRow(
+                    title = "Settings",
+                    chevron = true,
+                    onClick = { open(Screen.Settings) },
+                )
+            )
+        }
     } else {
         buildRows(
             screen = screen,
@@ -146,6 +330,7 @@ fun IpodApp() {
             albums = albums,
             artists = artists,
             currentSong = currentSong,
+            youtube = youtube,
             open = ::open,
             playQueue = { list, index, shuffle -> playQueue(list, index, shuffle) },
         )
@@ -189,10 +374,6 @@ fun IpodApp() {
     }
 
     val onSelect: () -> Unit = { rows.getOrNull(entry.index)?.onClick?.invoke() }
-
-    val goBack: () -> Unit = {
-        if (nav.size > 1) nav.removeAt(nav.lastIndex)
-    }
 
     val onMenu: () -> Unit = {
         goBack()
@@ -254,6 +435,20 @@ fun IpodApp() {
                 )
             }
         }
+
+        YouTubeDialogHost(
+            dialog = youtubeDialog,
+            apiKey = youtubeApiKey,
+            busyMessage = youtubeBusy,
+            onDismiss = { youtubeDialog = null },
+            onSaveApiKey = ::saveYouTubeApiKey,
+            onImport = ::importPlaylist,
+            onDelete = ::removePlaylist,
+            onSetApiKey = {
+                promptImportAfterKey = true
+                youtubeDialog = YouTubeDialog.ApiKey
+            },
+        )
     }
 }
 
@@ -334,11 +529,24 @@ private fun buildRows(
     albums: List<Album>,
     artists: List<String>,
     currentSong: Song?,
+    youtube: YouTubeActions,
     open: (Screen) -> Unit,
     playQueue: (List<Song>, Int, Boolean) -> Unit,
 ): List<MenuRow> = when (screen) {
     Screen.Home -> buildList {
         add(MenuRow("Music", chevron = true, onClick = { open(Screen.Music) }))
+        add(
+            MenuRow(
+                title = "YouTube Music",
+                subtitle = when {
+                    !youtube.hasApiKey -> "Set up"
+                    youtube.playlists.isEmpty() -> "Import playlist"
+                    else -> countLabel(youtube.playlists.size)
+                },
+                chevron = true,
+                onClick = { open(Screen.YouTube) },
+            )
+        )
         if (songs.isNotEmpty()) {
             add(MenuRow("Shuffle Songs", onClick = { playQueue(songs, 0, true) }))
         }
@@ -396,12 +604,124 @@ private fun buildRows(
         }
     }
 
+    Screen.YouTube -> listOf(
+        MenuRow(
+            title = "My Playlists",
+            subtitle = if (youtube.playlists.isEmpty()) "None yet" else countLabel(youtube.playlists.size),
+            chevron = true,
+            onClick = { open(Screen.YouTubePlaylists) },
+        ),
+        MenuRow(
+            title = "Import Playlist",
+            subtitle = if (youtube.hasApiKey) "Paste a link" else "API key needed",
+            chevron = true,
+            onClick = youtube.onImport,
+        ),
+        MenuRow(
+            title = "Open YouTube Music",
+            subtitle = "Plays in the official app",
+            onClick = youtube.onOpenApp,
+        ),
+        MenuRow(
+            title = "API Key",
+            subtitle = if (youtube.hasApiKey) "Set" else "Not set",
+            chevron = true,
+            onClick = youtube.onApiKey,
+        ),
+    )
+
+    Screen.YouTubePlaylists -> buildList {
+        if (youtube.playlists.isEmpty()) {
+            add(MenuRow("No playlists imported", subtitle = "Import a public or unlisted link"))
+        } else {
+            youtube.playlists.forEach { playlist ->
+                val subtitle = if (playlist.channelTitle.isBlank()) {
+                    countLabel(playlist.tracks.size)
+                } else {
+                    "${playlist.channelTitle} · ${countLabel(playlist.tracks.size)}"
+                }
+                add(
+                    MenuRow(
+                        title = playlist.title,
+                        subtitle = subtitle,
+                        chevron = true,
+                        onClick = { youtube.onOpenPlaylist(playlist) },
+                    )
+                )
+            }
+        }
+        add(
+            MenuRow(
+                title = "Import Playlist",
+                subtitle = if (youtube.hasApiKey) null else "API key needed",
+                chevron = true,
+                onClick = youtube.onImport,
+            )
+        )
+    }
+
+    is Screen.YouTubePlaylistTracks -> {
+        val playlist = youtube.playlists.firstOrNull { it.id == screen.playlistId }
+        if (playlist == null) {
+            listOf(
+                MenuRow("Playlist not found", subtitle = "It may have been removed"),
+                MenuRow("Import Playlist", chevron = true, onClick = youtube.onImport),
+            )
+        } else {
+            buildList {
+                add(
+                    MenuRow(
+                        title = "Play All",
+                        subtitle = "Open in YouTube Music",
+                        onClick = { youtube.onOpenPlaylist(playlist) },
+                    )
+                )
+                add(
+                    MenuRow(
+                        title = "Refresh",
+                        subtitle = "Update from YouTube",
+                        onClick = { youtube.onRefresh(playlist) },
+                    )
+                )
+                add(
+                    MenuRow(
+                        title = "Remove",
+                        onClick = { youtube.onDelete(playlist) },
+                    )
+                )
+                if (playlist.tracks.isEmpty()) {
+                    add(MenuRow("No tracks available"))
+                } else {
+                    playlist.tracks.forEach { track ->
+                        add(
+                            MenuRow(
+                                title = track.title,
+                                subtitle = track.artist,
+                                onClick = { youtube.onOpenTrack(playlist, track) },
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     Screen.Settings -> listOf(
         MenuRow("Songs", subtitle = songs.size.toString()),
         MenuRow("Albums", subtitle = albums.size.toString()),
         MenuRow("Artists", subtitle = artists.size.toString()),
+        MenuRow(
+            title = "YouTube Music",
+            subtitle = if (youtube.hasApiKey) {
+                countLabel(youtube.playlists.size)
+            } else {
+                "Not set up"
+            },
+            chevron = true,
+            onClick = { open(Screen.YouTube) },
+        ),
         MenuRow("Playback", subtitle = "Background audio"),
-        MenuRow("Version", subtitle = "1.0"),
+        MenuRow("Version", subtitle = "1.1"),
     )
 
     Screen.NowPlaying -> emptyList()

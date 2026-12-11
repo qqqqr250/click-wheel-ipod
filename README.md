@@ -20,6 +20,7 @@ and open it on your phone (allow installing from this source when prompted). And
 
 - **Working click wheel** — drag around the ring to scroll, tap MENU / ◀◀ / ▶▶ / ▶❙❙, center button to select
 - **Classic menus** — Music → Songs · Artists · Albums, Shuffle Songs, Now Playing, Settings
+- **YouTube Music playlists** — import public or unlisted playlists with the official YouTube Data API, browse them in the iPod, and play tracks in the YouTube Music app
 - **Plays your music** — reads songs from the device through MediaStore; no third-party libraries
 - **Now Playing screen** — album art, progress bar, elapsed / total time, shuffle indicator
 - **Volume by wheel** — turn the wheel on the Now Playing screen to change volume
@@ -36,6 +37,47 @@ and open it on your phone (allow installing from this source when prompted). And
 | ◀◀ / ▶▶ (left / right) | Previous / next track |
 | ▶❙❙ (bottom) | Play / pause |
 | Drag the ring | Scroll lists; adjust volume on Now Playing |
+
+## YouTube Music playlists
+
+YouTube Music has no public playback API, so the iPod does **not** stream YouTube
+audio itself. Instead it imports playlist metadata with the official
+[YouTube Data API v3](https://developers.google.com/youtube/v3) and hands playback
+to the official YouTube Music app. This keeps the app within YouTube's terms and
+preserves ads, Premium benefits, and play history.
+
+<p align="center">
+  <img src="docs/screenshot-youtube.png" width="320" alt="YouTube Music menu" />
+</p>
+
+### One-time setup
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/apis/credentials)
+   and create (or select) a project.
+2. Go to **APIs & Services → Library**, search for **YouTube Data API v3**, and enable it.
+3. Go to **APIs & Services → Credentials → Create credentials → API key** and copy the key.
+4. In the iPod: **YouTube Music → API Key**, paste the key, and tap **Save**.
+
+The key is stored only on your device in the app's private preferences. It is sent
+only to `googleapis.com` when importing a playlist. The app does not use OAuth.
+
+### Importing a playlist
+
+1. In YouTube Music, open a playlist → **Share → Copy link**.
+2. In the iPod: **YouTube Music → Import Playlist**, paste the link, and tap **Import**.
+3. The playlist appears under **My Playlists**. Tapping a track opens it in the
+   official YouTube Music app at the right place in the playlist.
+
+Only **public or unlisted** playlists can be imported. Private playlists require
+Google sign-in (OAuth), which this app intentionally does not implement. Imported
+playlists are cached on the device, so the list stays available offline; **Refresh**
+updates it from YouTube.
+
+**API key restriction (optional):** for extra safety, restrict the key to
+**Android apps** and add package `com.ipod.player` plus the SHA-1 fingerprint of
+the build you install (`keytool -list -v -keystore …`). Add both debug and release
+fingerprints if you use both builds. API restriction to **YouTube Data API v3** is
+also recommended.
 
 ## Build
 

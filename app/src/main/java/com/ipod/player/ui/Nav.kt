@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.ipod.player.data.Album
 import com.ipod.player.data.Song
+import com.ipod.player.data.YouTubePlaylist
+import com.ipod.player.data.YouTubeTrack
 
 sealed interface Screen {
     data object Home : Screen
@@ -16,7 +18,22 @@ sealed interface Screen {
     data class ArtistSongs(val artist: String) : Screen
     data object NowPlaying : Screen
     data object Settings : Screen
+    data object YouTube : Screen
+    data object YouTubePlaylists : Screen
+    data class YouTubePlaylistTracks(val playlistId: String, val title: String) : Screen
 }
+
+class YouTubeActions(
+    val playlists: List<YouTubePlaylist>,
+    val hasApiKey: Boolean,
+    val onImport: () -> Unit,
+    val onApiKey: () -> Unit,
+    val onOpenApp: () -> Unit,
+    val onOpenPlaylist: (YouTubePlaylist) -> Unit,
+    val onOpenTrack: (YouTubePlaylist, YouTubeTrack) -> Unit,
+    val onRefresh: (YouTubePlaylist) -> Unit,
+    val onDelete: (YouTubePlaylist) -> Unit,
+)
 
 class NavEntry(val screen: Screen) {
     var index by mutableIntStateOf(0)
@@ -40,4 +57,7 @@ fun titleFor(screen: Screen): String = when (screen) {
     is Screen.ArtistSongs -> screen.artist
     Screen.NowPlaying -> "Now Playing"
     Screen.Settings -> "Settings"
+    Screen.YouTube -> "YouTube Music"
+    Screen.YouTubePlaylists -> "Playlists"
+    is Screen.YouTubePlaylistTracks -> screen.title
 }

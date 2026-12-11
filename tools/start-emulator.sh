@@ -10,5 +10,5 @@ exec "$ANDROID_HOME/emulator/emulator" -avd "$AVD" \
   -no-snapshot \
   -no-audio \
   -gpu swiftshader_indirect \
-  -memory 1024 \
-  -cores 3
+  -memory 1536 \
+  -cores 2
