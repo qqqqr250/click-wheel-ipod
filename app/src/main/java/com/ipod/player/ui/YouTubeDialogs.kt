@@ -35,14 +35,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.ipod.player.data.Song
 import com.ipod.player.data.YouTubePlaylist
 
 sealed interface YouTubeDialog {
     data object ApiKey : YouTubeDialog
     data object Import : YouTubeDialog
     data object ApiKeyRequired : YouTubeDialog
+    data object Search : YouTubeDialog
     data class Error(val message: String) : YouTubeDialog
     data class Delete(val playlist: YouTubePlaylist) : YouTubeDialog
+    data class StreamError(val song: Song, val message: String) : YouTubeDialog
 }
 
 @Composable
@@ -55,6 +58,8 @@ fun YouTubeDialogHost(
     onImport: (String) -> Unit,
     onDelete: (YouTubePlaylist) -> Unit,
     onSetApiKey: () -> Unit,
+    onSearch: (String) -> Unit,
+    onOpenExternal: (Song) -> Unit,
 ) {
     if (busyMessage != null) {
         BusyDialog(busyMessage)
@@ -72,6 +77,11 @@ fun YouTubeDialogHost(
         YouTubeDialog.Import -> ImportDialog(
             onDismiss = onDismiss,
             onImport = onImport,
+        )
+
+        YouTubeDialog.Search -> SearchDialog(
+            onDismiss = onDismiss,
+            onSearch = onSearch,
         )
 
         YouTubeDialog.ApiKeyRequired -> MessageDialog(
@@ -97,6 +107,14 @@ fun YouTubeDialogHost(
             playlist = dialog.playlist,
             onDismiss = onDismiss,
             onDelete = { onDelete(dialog.playlist) },
+        )
+
+        is YouTubeDialog.StreamError -> MessageDialog(
+            title = "Can't Play This Track",
+            message = dialog.message,
+            confirmLabel = "Open in YouTube Music",
+            onDismiss = onDismiss,
+            onConfirm = { onOpenExternal(dialog.song) },
         )
     }
 }
@@ -226,6 +244,73 @@ private fun ImportDialog(
                 colors = ButtonDefaults.textButtonColors(contentColor = IpodColors.SelectBottom),
             ) {
                 Text("Import")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = IpodColors.ScreenDim),
+            ) {
+                Text("Cancel")
+            }
+        },
+        containerColor = IpodColors.ScreenBg,
+        titleContentColor = IpodColors.ScreenText,
+        textContentColor = IpodColors.ScreenText,
+    )
+}
+
+@Composable
+private fun SearchDialog(
+    onDismiss: () -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "Search YouTube Music",
+                color = IpodColors.ScreenText,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp,
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    "Search for a song, artist, or album. Tracks play right here in the iPod.",
+                    color = IpodColors.ScreenDim,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Song or artist", fontSize = 13.sp) },
+                    textStyle = TextStyle(fontSize = 13.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    colors = dialogFieldColors(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "No account or API key needed.",
+                    color = IpodColors.ScreenDim,
+                    fontSize = 11.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSearch(text) },
+                enabled = text.isNotBlank(),
+                colors = ButtonDefaults.textButtonColors(contentColor = IpodColors.SelectBottom),
+            ) {
+                Text("Search")
             }
         },
         dismissButton = {

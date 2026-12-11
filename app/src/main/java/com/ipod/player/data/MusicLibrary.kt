@@ -13,9 +13,15 @@ data class Song(
     val durationMs: Long,
     val albumId: Long,
     val track: Int,
+    val videoId: String? = null,
+    val artworkUrl: String? = null,
+    val playlistId: String? = null,
 ) {
     val uri: Uri
         get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+
+    val isRemote: Boolean
+        get() = videoId != null
 }
 
 data class Album(

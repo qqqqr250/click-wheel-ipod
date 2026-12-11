@@ -10,7 +10,14 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.ipod.player.data.RemoteAudio
 import com.ipod.player.data.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+data class StreamError(val song: Song, val message: String)
 
 /**
  * Owns the single MediaPlayer and exposes playback state to Compose.
@@ -18,13 +25,26 @@ import com.ipod.player.data.Song
  */
 object Player {
 
+    private const val STREAM_USER_AGENT =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 " +
+            "(KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
     private var mediaPlayer: MediaPlayer? = null
     private var appContext: Context? = null
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var streamToken = 0
+
+    /** Resolves a fresh audio URL for a remote track. Set by the UI layer. */
+    var streamResolver: (suspend (Song) -> RemoteAudio)? = null
 
     var current by mutableStateOf<Song?>(null)
         private set
     var isPlaying by mutableStateOf(false)
+        private set
+    var isLoading by mutableStateOf(false)
+        private set
+    var streamError by mutableStateOf<StreamError?>(null)
         private set
     var positionMs by mutableStateOf(0L)
         private set
@@ -76,7 +96,11 @@ object Player {
     fun toggle() {
         val mp = mediaPlayer
         if (mp == null) {
-            if (queue.isNotEmpty()) startAt(0)
+            if (isLoading) return
+            when {
+                queueIndex >= 0 && queue.isNotEmpty() -> startAt(queueIndex)
+                queue.isNotEmpty() -> startAt(0)
+            }
             return
         }
         try {
@@ -135,6 +159,7 @@ object Player {
     }
 
     fun release() {
+        streamToken++
         stopTicker()
         releasePlayer()
         abandonFocus()
@@ -142,24 +167,87 @@ object Player {
         queueIndex = -1
         current = null
         isPlaying = false
+        isLoading = false
+        streamError = null
         positionMs = 0
         durationMs = 0
         shuffled = false
         notifyChanged()
     }
 
+    fun clearStreamError() {
+        streamError = null
+    }
+
     private fun startAt(index: Int) {
         val song = queue.getOrNull(index) ?: return
         val context = appContext ?: return
         queueIndex = index
+        streamToken++
+        val token = streamToken
 
         releasePlayer()
         current = song
         positionMs = 0
         durationMs = song.durationMs
         isPlaying = false
+        isLoading = false
+        streamError = null
         notifyChanged()
 
+        if (song.isRemote) {
+            loadRemote(song, token)
+        } else {
+            prepare(song, token) { mp -> mp.setDataSource(context, song.uri) }
+        }
+    }
+
+    private fun loadRemote(song: Song, token: Int) {
+        val resolver = streamResolver
+        if (resolver == null) {
+            streamError = StreamError(song, "YouTube Music playback isn't ready. Try again.")
+            notifyChanged()
+            return
+        }
+        isLoading = true
+        notifyChanged()
+        scope.launch {
+            val result = runCatching { resolver(song) }
+            handler.post {
+                if (token != streamToken || current?.id != song.id) return@post
+                isLoading = false
+                result.onSuccess { audio ->
+                    if (audio.durationMs > 0) durationMs = audio.durationMs
+                    prepare(song, token) { mp ->
+                        val ctx = appContext
+                        if (ctx != null) {
+                            mp.setDataSource(
+                                ctx,
+                                android.net.Uri.parse(audio.url),
+                                mapOf(
+                                    "User-Agent" to STREAM_USER_AGENT,
+                                    "Referer" to "https://www.youtube.com/",
+                                    "Origin" to "https://www.youtube.com",
+                                ),
+                            )
+                        } else {
+                            mp.setDataSource(audio.url)
+                        }
+                    }
+                }.onFailure { error ->
+                    isPlaying = false
+                    streamError = StreamError(
+                        song,
+                        error.message?.takeIf { it.isNotBlank() }
+                            ?: "Can't play this track from YouTube Music.",
+                    )
+                    notifyChanged()
+                }
+            }
+        }
+    }
+
+    private fun prepare(song: Song, token: Int, setDataSource: (MediaPlayer) -> Unit) {
         val mp = MediaPlayer()
         mediaPlayer = mp
         mp.setAudioAttributes(
@@ -169,9 +257,11 @@ object Player {
                 .build()
         )
         mp.setOnPreparedListener {
+            if (token != streamToken) return@setOnPreparedListener
             try {
                 it.start()
                 isPlaying = true
+                isLoading = false
                 durationMs = it.duration.toLong()
                 startTicker()
                 requestFocus()
@@ -180,6 +270,7 @@ object Player {
             notifyChanged()
         }
         mp.setOnCompletionListener {
+            if (token != streamToken) return@setOnCompletionListener
             if (queueIndex >= queue.size - 1) {
                 // End of the queue: stop instead of looping forever.
                 isPlaying = false
@@ -190,20 +281,37 @@ object Player {
                 next()
             }
         }
-        mp.setOnErrorListener { _, _, _ ->
-            isPlaying = false
-            notifyChanged()
+        mp.setOnErrorListener { _, what, extra ->
+            if (token == streamToken) {
+                isPlaying = false
+                isLoading = false
+                if (song.isRemote) {
+                    streamError = StreamError(
+                        song,
+                        "YouTube Music stopped this track (error $what/$extra).",
+                    )
+                }
+                notifyChanged()
+            }
             true
         }
         try {
-            mp.setDataSource(context, song.uri)
+            setDataSource(mp)
             mp.prepareAsync()
         } catch (e: Exception) {
             isPlaying = false
+            isLoading = false
             mediaPlayer = null
             try {
                 mp.release()
             } catch (_: Exception) {
+            }
+            if (song.isRemote) {
+                streamError = StreamError(
+                    song,
+                    e.message?.takeIf { it.isNotBlank() }
+                        ?: "Can't play this track from YouTube Music.",
+                )
             }
             notifyChanged()
         }

@@ -21,16 +21,21 @@ sealed interface Screen {
     data object YouTube : Screen
     data object YouTubePlaylists : Screen
     data class YouTubePlaylistTracks(val playlistId: String, val title: String) : Screen
+    data class YouTubeSearchResults(val query: String) : Screen
 }
 
 class YouTubeActions(
     val playlists: List<YouTubePlaylist>,
+    val searchResults: List<YouTubeTrack>,
     val hasApiKey: Boolean,
     val onImport: () -> Unit,
     val onApiKey: () -> Unit,
+    val onSearch: () -> Unit,
     val onOpenApp: () -> Unit,
     val onOpenPlaylist: (YouTubePlaylist) -> Unit,
-    val onOpenTrack: (YouTubePlaylist, YouTubeTrack) -> Unit,
+    val onPlayPlaylist: (YouTubePlaylist) -> Unit,
+    val onPlayTrack: (YouTubePlaylist, YouTubeTrack) -> Unit,
+    val onPlaySearchResult: (Int) -> Unit,
     val onRefresh: (YouTubePlaylist) -> Unit,
     val onDelete: (YouTubePlaylist) -> Unit,
 )
@@ -60,4 +65,5 @@ fun titleFor(screen: Screen): String = when (screen) {
     Screen.YouTube -> "YouTube Music"
     Screen.YouTubePlaylists -> "Playlists"
     is Screen.YouTubePlaylistTracks -> screen.title
+    is Screen.YouTubeSearchResults -> "Search"
 }

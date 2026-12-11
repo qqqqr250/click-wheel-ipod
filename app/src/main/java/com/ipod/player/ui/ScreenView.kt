@@ -165,6 +165,7 @@ fun IpodNowPlayingScreen(modifier: Modifier = Modifier) {
     val positionMs = com.ipod.player.player.Player.positionMs
     val durationMs = com.ipod.player.player.Player.durationMs
     val shuffled = com.ipod.player.player.Player.shuffled
+    val isLoading = com.ipod.player.player.Player.isLoading
 
     BoxWithConstraints(modifier) {
         val statusH = maxHeight * 0.155f
@@ -213,6 +214,14 @@ fun IpodNowPlayingScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (isLoading) {
+                                Spacer(Modifier.height(content * 0.015f))
+                                Text(
+                                    text = "Loading from YouTube Music…",
+                                    color = IpodColors.SelectBottom,
+                                    fontSize = (content.value * 0.045f).sp,
+                                )
+                            }
                             if (shuffled) {
                                 Spacer(Modifier.height(content * 0.02f))
                                 Text(

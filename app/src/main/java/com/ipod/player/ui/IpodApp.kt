@@ -44,9 +44,12 @@ import androidx.core.content.ContextCompat
 import com.ipod.player.data.Album
 import com.ipod.player.data.MusicLibrary
 import com.ipod.player.data.Song
+import com.ipod.player.data.YouTubeException
 import com.ipod.player.data.YouTubeMusicApi
 import com.ipod.player.data.YouTubePlaylist
 import com.ipod.player.data.YouTubeStore
+import com.ipod.player.data.YouTubeStreamClient
+import com.ipod.player.data.YouTubeTrack
 import com.ipod.player.player.Player
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +144,7 @@ fun IpodApp() {
     var youtubeDialog by remember { mutableStateOf<YouTubeDialog?>(null) }
     var youtubeBusy by remember { mutableStateOf<String?>(null) }
     var promptImportAfterKey by remember { mutableStateOf(false) }
+    var youtubeSearchResults by remember { mutableStateOf<List<YouTubeTrack>>(emptyList()) }
 
     fun showYouTubeError(error: Exception) {
         youtubeDialog = YouTubeDialog.Error(
@@ -249,8 +253,78 @@ fun IpodApp() {
         if (Player.isPlaying) Player.pause()
     }
 
+    /** Builds a remote [Song] that the player can resolve through YouTube. */
+    fun YouTubeTrack.asSong(playlistId: String?): Song = Song(
+        id = -kotlin.math.abs(("ytm:$videoId").hashCode().toLong()) - 1L,
+        title = title,
+        artist = artist,
+        album = "YouTube Music",
+        durationMs = durationMs,
+        albumId = 0L,
+        track = position,
+        videoId = videoId,
+        artworkUrl = thumbnailUrl,
+        playlistId = playlistId,
+    )
+
+    fun playYouTubeTracks(
+        tracks: List<YouTubeTrack>,
+        startIndex: Int,
+        playlistId: String?,
+    ) {
+        if (tracks.isEmpty()) return
+        val songs = tracks.map { it.asSong(playlistId) }
+        Player.play(songs, startIndex.coerceIn(0, songs.lastIndex), shuffle = false)
+        if (nav.last().screen !is Screen.NowPlaying) {
+            nav.add(NavEntry(Screen.NowPlaying))
+        }
+    }
+
+    fun searchYouTube(raw: String) {
+        val query = raw.trim()
+        if (query.isEmpty()) return
+        youtubeDialog = null
+        youtubeBusy = "Searching YouTube Music…"
+        coroutineScope.launch {
+            try {
+                val results = YouTubeStreamClient.search(query)
+                youtubeSearchResults = results
+                if (results.isEmpty()) {
+                    youtubeDialog = YouTubeDialog.Error("No songs found for \"$query\".")
+                } else {
+                    val target = Screen.YouTubeSearchResults(query)
+                    if (nav.last().screen is Screen.YouTubeSearchResults) {
+                        nav[nav.lastIndex] = NavEntry(target)
+                    } else {
+                        open(target)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showYouTubeError(e)
+            } finally {
+                youtubeBusy = null
+            }
+        }
+    }
+
+    fun openYouTubeSongExternally(song: Song) {
+        pauseLocalForYouTube()
+        val videoId = song.videoId ?: return
+        val playlistId = song.playlistId
+        if (playlistId != null) {
+            YouTubeLinks.openTrack(context, videoId, playlistId)
+        } else {
+            YouTubeLinks.openVideo(context, videoId)
+        }
+        youtubeDialog = null
+        Player.clearStreamError()
+    }
+
     val youtube = YouTubeActions(
         playlists = youtubePlaylists,
+        searchResults = youtubeSearchResults,
         hasApiKey = youtubeApiKey.isNotBlank(),
         onImport = {
             youtubeDialog = if (youtubeApiKey.isBlank()) {
@@ -263,6 +337,7 @@ fun IpodApp() {
             promptImportAfterKey = false
             youtubeDialog = YouTubeDialog.ApiKey
         },
+        onSearch = { youtubeDialog = YouTubeDialog.Search },
         onOpenApp = {
             pauseLocalForYouTube()
             YouTubeLinks.openApp(context)
@@ -271,18 +346,38 @@ fun IpodApp() {
             pauseLocalForYouTube()
             YouTubeLinks.openPlaylist(context, playlist.id)
         },
-        onOpenTrack = { playlist, track ->
-            pauseLocalForYouTube()
-            YouTubeLinks.openTrack(context, track.videoId, playlist.id)
+        onPlayPlaylist = { playlist ->
+            playYouTubeTracks(playlist.tracks, 0, playlist.id)
+        },
+        onPlayTrack = { playlist, track ->
+            val index = playlist.tracks.indexOfFirst { it.videoId == track.videoId }
+            playYouTubeTracks(playlist.tracks, index.coerceAtLeast(0), playlist.id)
+        },
+        onPlaySearchResult = { index ->
+            playYouTubeTracks(youtubeSearchResults, index, null)
         },
         onRefresh = ::refreshPlaylist,
         onDelete = { youtubeDialog = YouTubeDialog.Delete(it) },
     )
 
+    LaunchedEffect(Unit) {
+        Player.streamResolver = { song ->
+            YouTubeStreamClient.resolve(
+                song.videoId ?: throw YouTubeException("This track has no YouTube id.")
+            )
+        }
+    }
+
+    LaunchedEffect(Player.streamError) {
+        Player.streamError?.let { error ->
+            youtubeDialog = YouTubeDialog.StreamError(error.song, error.message)
+        }
+    }
+
     val youtubeSubtitle = when {
-        !youtube.hasApiKey -> "Set up"
-        youtubePlaylists.isEmpty() -> "Import playlist"
-        else -> countLabel(youtubePlaylists.size)
+        youtubePlaylists.isNotEmpty() -> countLabel(youtubePlaylists.size)
+        youtube.hasApiKey -> "Search or import"
+        else -> "Search music"
     }
 
     val currentSong = Player.current
@@ -440,7 +535,12 @@ fun IpodApp() {
             dialog = youtubeDialog,
             apiKey = youtubeApiKey,
             busyMessage = youtubeBusy,
-            onDismiss = { youtubeDialog = null },
+            onDismiss = {
+                if (youtubeDialog is YouTubeDialog.StreamError) {
+                    Player.clearStreamError()
+                }
+                youtubeDialog = null
+            },
             onSaveApiKey = ::saveYouTubeApiKey,
             onImport = ::importPlaylist,
             onDelete = ::removePlaylist,
@@ -448,6 +548,8 @@ fun IpodApp() {
                 promptImportAfterKey = true
                 youtubeDialog = YouTubeDialog.ApiKey
             },
+            onSearch = ::searchYouTube,
+            onOpenExternal = ::openYouTubeSongExternally,
         )
     }
 }
@@ -539,9 +641,9 @@ private fun buildRows(
             MenuRow(
                 title = "YouTube Music",
                 subtitle = when {
-                    !youtube.hasApiKey -> "Set up"
-                    youtube.playlists.isEmpty() -> "Import playlist"
-                    else -> countLabel(youtube.playlists.size)
+                    youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
+                    youtube.hasApiKey -> "Search or import"
+                    else -> "Search music"
                 },
                 chevron = true,
                 onClick = { open(Screen.YouTube) },
@@ -605,6 +707,12 @@ private fun buildRows(
     }
 
     Screen.YouTube -> listOf(
+        MenuRow(
+            title = "Search",
+            subtitle = "Stream in the iPod",
+            chevron = true,
+            onClick = youtube.onSearch,
+        ),
         MenuRow(
             title = "My Playlists",
             subtitle = if (youtube.playlists.isEmpty()) "None yet" else countLabel(youtube.playlists.size),
@@ -672,8 +780,8 @@ private fun buildRows(
                 add(
                     MenuRow(
                         title = "Play All",
-                        subtitle = "Open in YouTube Music",
-                        onClick = { youtube.onOpenPlaylist(playlist) },
+                        subtitle = "Stream in the iPod",
+                        onClick = { youtube.onPlayPlaylist(playlist) },
                     )
                 )
                 add(
@@ -689,6 +797,13 @@ private fun buildRows(
                         onClick = { youtube.onDelete(playlist) },
                     )
                 )
+                add(
+                    MenuRow(
+                        title = "Open in YouTube Music",
+                        subtitle = "Play in the official app",
+                        onClick = { youtube.onOpenPlaylist(playlist) },
+                    )
+                )
                 if (playlist.tracks.isEmpty()) {
                     add(MenuRow("No tracks available"))
                 } else {
@@ -697,11 +812,28 @@ private fun buildRows(
                             MenuRow(
                                 title = track.title,
                                 subtitle = track.artist,
-                                onClick = { youtube.onOpenTrack(playlist, track) },
+                                onClick = { youtube.onPlayTrack(playlist, track) },
                             )
                         )
                     }
                 }
+            }
+        }
+    }
+
+    is Screen.YouTubeSearchResults -> buildList {
+        add(MenuRow("Search Again", subtitle = "New search", chevron = true, onClick = youtube.onSearch))
+        if (youtube.searchResults.isEmpty()) {
+            add(MenuRow("No songs found"))
+        } else {
+            youtube.searchResults.forEachIndexed { index, track ->
+                add(
+                    MenuRow(
+                        title = track.title,
+                        subtitle = track.artist,
+                        onClick = { youtube.onPlaySearchResult(index) },
+                    )
+                )
             }
         }
     }
@@ -712,16 +844,16 @@ private fun buildRows(
         MenuRow("Artists", subtitle = artists.size.toString()),
         MenuRow(
             title = "YouTube Music",
-            subtitle = if (youtube.hasApiKey) {
+            subtitle = if (youtube.playlists.isNotEmpty()) {
                 countLabel(youtube.playlists.size)
             } else {
-                "Not set up"
+                "Search & stream"
             },
             chevron = true,
             onClick = { open(Screen.YouTube) },
         ),
         MenuRow("Playback", subtitle = "Background audio"),
-        MenuRow("Version", subtitle = "1.1"),
+        MenuRow("Version", subtitle = "1.2"),
     )
 
     Screen.NowPlaying -> emptyList()

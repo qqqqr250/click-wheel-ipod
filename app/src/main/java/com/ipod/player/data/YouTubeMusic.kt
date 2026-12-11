@@ -20,6 +20,8 @@ data class YouTubeTrack(
     val title: String,
     val artist: String,
     val position: Int,
+    val durationMs: Long = 0L,
+    val thumbnailUrl: String? = null,
 )
 
 data class YouTubePlaylist(
@@ -77,6 +79,8 @@ class YouTubeStore(context: Context) {
                     put("title", track.title)
                     put("artist", track.artist)
                     put("position", track.position)
+                    put("duration", track.durationMs)
+                    put("thumbnail", track.thumbnailUrl ?: "")
                 })
             }
         })
@@ -95,6 +99,8 @@ class YouTubeStore(context: Context) {
                         title = track.optString("title").ifBlank { "Untitled" },
                         artist = track.optString("artist").ifBlank { "YouTube" },
                         position = track.optInt("position", i),
+                        durationMs = track.optLong("duration", 0L),
+                        thumbnailUrl = track.optString("thumbnail").takeIf { it.isNotBlank() },
                     )
                 )
             }
@@ -204,6 +210,7 @@ object YouTubeMusicApi {
                     title = itemTitle.ifBlank { "Untitled" },
                     artist = artist,
                     position = tracks.size,
+                    thumbnailUrl = thumbnailUrl(itemSnippet),
                 )
                 if (tracks.size >= MAX_TRACKS) break
             }

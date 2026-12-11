@@ -20,7 +20,7 @@ and open it on your phone (allow installing from this source when prompted). And
 
 - **Working click wheel** — drag around the ring to scroll, tap MENU / ◀◀ / ▶▶ / ▶❙❙, center button to select
 - **Classic menus** — Music → Songs · Artists · Albums, Shuffle Songs, Now Playing, Settings
-- **YouTube Music playlists** — import public or unlisted playlists with the official YouTube Data API, browse them in the iPod, and play tracks in the YouTube Music app
+- **YouTube Music in the iPod** — search YouTube Music and stream tracks in-app (no account needed), or import public playlists with the official YouTube Data API
 - **Plays your music** — reads songs from the device through MediaStore; no third-party libraries
 - **Now Playing screen** — album art, progress bar, elapsed / total time, shuffle indicator
 - **Volume by wheel** — turn the wheel on the Now Playing screen to change volume
@@ -38,19 +38,44 @@ and open it on your phone (allow installing from this source when prompted). And
 | ▶❙❙ (bottom) | Play / pause |
 | Drag the ring | Scroll lists; adjust volume on Now Playing |
 
-## YouTube Music playlists
+## YouTube Music
 
-YouTube Music has no public playback API, so the iPod does **not** stream YouTube
-audio itself. Instead it imports playlist metadata with the official
-[YouTube Data API v3](https://developers.google.com/youtube/v3) and hands playback
-to the official YouTube Music app. This keeps the app within YouTube's terms and
-preserves ads, Premium benefits, and play history.
+YouTube Music has no public playback API, so the iPod uses the same public
+InnerTube endpoints the web player uses. Search and playback work **without an
+account**: the app requests a direct audio stream and plays it in the normal
+Now Playing screen. Nothing is downloaded or kept on the device, and each track
+resolves a fresh URL when it starts.
+
+Playback is best-effort. Some tracks are restricted (age-gated, region-locked,
+private, or bot-checked), and YouTube can change the endpoints at any time. When
+a track can't be played, the iPod offers **Open in YouTube Music** so the official
+app can try instead.
 
 <p align="center">
   <img src="docs/screenshot-youtube.png" width="320" alt="YouTube Music menu" />
 </p>
 
-### One-time setup
+### Search and play
+
+1. Open **YouTube Music → Search**.
+2. Type a song or artist and tap **Search**.
+3. Pick a result. It streams in the iPod; previous / next move through the results.
+
+<p align="center">
+  <img src="docs/screenshot-youtube-search.png" width="280" alt="YouTube Music search results" />
+  <img src="docs/screenshot-youtube-playing.png" width="280" alt="Streaming a YouTube Music track" />
+</p>
+
+No API key is needed for search or playback.
+
+### Importing a playlist (optional)
+
+Playlists are imported with the official
+[YouTube Data API v3](https://developers.google.com/youtube/v3) so the iPod can
+show your own playlist order. Playing an imported track uses the same in-app
+streaming path; **Open in YouTube Music** remains available as a fallback.
+
+One-time setup:
 
 1. Open the [Google Cloud Console](https://console.cloud.google.com/apis/credentials)
    and create (or select) a project.
@@ -61,12 +86,12 @@ preserves ads, Premium benefits, and play history.
 The key is stored only on your device in the app's private preferences. It is sent
 only to `googleapis.com` when importing a playlist. The app does not use OAuth.
 
-### Importing a playlist
+To import:
 
 1. In YouTube Music, open a playlist → **Share → Copy link**.
 2. In the iPod: **YouTube Music → Import Playlist**, paste the link, and tap **Import**.
-3. The playlist appears under **My Playlists**. Tapping a track opens it in the
-   official YouTube Music app at the right place in the playlist.
+3. The playlist appears under **My Playlists**. Select **Play All** or any track
+   to stream it in the iPod.
 
 Only **public or unlisted** playlists can be imported. Private playlists require
 Google sign-in (OAuth), which this app intentionally does not implement. Imported
@@ -141,10 +166,12 @@ adb shell content call --uri content://media --method scan_volume --arg external
 
 - On first launch the app asks for music access (`READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE`).
 - Songs come from the system media library, so music must be on the device
-  (copy files into the phone's Music folder).
+  (copy files into the phone's Music folder). YouTube Music tracks stream over the network instead.
 - Minimum Android version: 8.0 (API 26). Target: Android 15 (API 35).
 - Everything runs on built-in Android APIs: `MediaStore` for the library,
   `MediaPlayer` for playback, a foreground service for background audio.
+- YouTube streaming is unofficial and unauthenticated. It may stop working if
+  YouTube changes its endpoints, and some tracks may require the official app.
 
 ## License
 

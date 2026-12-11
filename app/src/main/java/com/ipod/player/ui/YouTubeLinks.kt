@@ -30,6 +30,10 @@ object YouTubeLinks {
         openMusicUrl(context, YouTubeMusicApi.trackUrl(videoId, playlistId))
     }
 
+    fun openVideo(context: Context, videoId: String) {
+        openMusicUrl(context, "https://music.youtube.com/watch?v=${Uri.encode(videoId)}")
+    }
+
     fun openApiConsole(context: Context) {
         openWeb(context, CONSOLE_URL)
     }
