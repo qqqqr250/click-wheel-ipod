@@ -402,10 +402,10 @@ fun IpodApp(autoplayVideoId: String? = null) {
         }
     }
 
-    val youtubeSubtitle = when {
-        youtubePlaylists.isNotEmpty() -> countLabel(youtubePlaylists.size)
-        youtube.hasApiKey -> "Search or import"
-        else -> "Search music"
+    val youtubeSubtitle = if (youtubePlaylists.isNotEmpty()) {
+        countLabel(youtubePlaylists.size)
+    } else {
+        "Search music"
     }
 
     val currentSong = Player.current
@@ -754,41 +754,30 @@ private fun buildRows(
         }
     }
 
-    Screen.YouTube -> listOf(
-        MenuRow(
-            title = "Search",
-            subtitle = "Stream in the iPod",
-            chevron = true,
-            onClick = youtube.onSearch,
-        ),
-        MenuRow(
-            title = "My Playlists",
-            subtitle = if (youtube.playlists.isEmpty()) "None yet" else countLabel(youtube.playlists.size),
-            chevron = true,
-            onClick = { open(Screen.YouTubePlaylists) },
-        ),
-        MenuRow(
-            title = "Import Playlist",
-            subtitle = if (youtube.hasApiKey) "Paste a link" else "API key needed",
-            chevron = true,
-            onClick = youtube.onImport,
-        ),
-        MenuRow(
-            title = "Open YouTube Music",
-            subtitle = "Plays in the official app",
-            onClick = youtube.onOpenApp,
-        ),
-        MenuRow(
-            title = "API Key",
-            subtitle = if (youtube.hasApiKey) "Set" else "Not set",
-            chevron = true,
-            onClick = youtube.onApiKey,
-        ),
-    )
+    Screen.YouTube -> buildList {
+        add(
+            MenuRow(
+                title = "Search",
+                subtitle = "Stream in the iPod",
+                chevron = true,
+                onClick = youtube.onSearch,
+            )
+        )
+        if (youtube.playlists.isNotEmpty()) {
+            add(
+                MenuRow(
+                    title = "My Playlists",
+                    subtitle = countLabel(youtube.playlists.size),
+                    chevron = true,
+                    onClick = { open(Screen.YouTubePlaylists) },
+                )
+            )
+        }
+    }
 
     Screen.YouTubePlaylists -> buildList {
         if (youtube.playlists.isEmpty()) {
-            add(MenuRow("No playlists imported", subtitle = "Import a public or unlisted link"))
+            add(MenuRow("No playlists"))
         } else {
             youtube.playlists.forEach { playlist ->
                 val subtitle = if (playlist.channelTitle.isBlank()) {
@@ -806,14 +795,6 @@ private fun buildRows(
                 )
             }
         }
-        add(
-            MenuRow(
-                title = "Import Playlist",
-                subtitle = if (youtube.hasApiKey) null else "API key needed",
-                chevron = true,
-                onClick = youtube.onImport,
-            )
-        )
     }
 
     is Screen.YouTubePlaylistTracks -> {
@@ -821,7 +802,6 @@ private fun buildRows(
         if (playlist == null) {
             listOf(
                 MenuRow("Playlist not found", subtitle = "It may have been removed"),
-                MenuRow("Import Playlist", chevron = true, onClick = youtube.onImport),
             )
         } else {
             buildList {

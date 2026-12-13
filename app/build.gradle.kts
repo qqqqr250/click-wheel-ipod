@@ -19,8 +19,8 @@ android {
         applicationId = "com.ipod.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.2"
+        versionCode = 7
+        versionName = "1.3.3"
     }
 
     signingConfigs {
@@ -40,6 +40,17 @@ android {
             if (localProperties.getProperty("RELEASE_STORE_FILE") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+    }
+
+    // Name the APK after the app and version instead of Gradle's generic
+    // app-release.apk: ipod-1.3.2.apk, ipod-1.3.2-debug.apk.
+    applicationVariants.all {
+        val version = versionName ?: "dev"
+        val suffix = if (buildType.name == "release") "" else "-${buildType.name}"
+        outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl)
+                .outputFileName = "ipod-$version$suffix.apk"
         }
     }
 
