@@ -205,7 +205,12 @@ object Player {
         }
     }
 
-    private fun loadRemote(song: Song, token: Int, forceDirect: Boolean) {
+    private fun loadRemote(
+        song: Song,
+        token: Int,
+        forceDirect: Boolean,
+        sabrRetried: Boolean = false,
+    ) {
         Diag.i("Player", "resolve \"${song.title}\" direct=$forceDirect")
         val resolver = streamResolver
         if (resolver == null) {
@@ -242,8 +247,21 @@ object Player {
                                     source.close()
                                     if (mediaSource === source) mediaSource = null
                                     // The SABR path needs a WebView-minted token.
-                                    // When YouTube rejects it, retry once with the
-                                    // direct-URL client instead of showing an error.
+                                    // A one-off config rejection is worth one fresh
+                                    // attempt before giving up on the protected path.
+                                    val malformedConfig =
+                                        error.message?.contains("malformed_config") == true
+                                    if (!forceDirect && malformedConfig && !sabrRetried) {
+                                        Diag.w(
+                                            "Player",
+                                            "SABR config rejected, retrying protected path",
+                                        )
+                                        loadRemote(song, token, false, sabrRetried = true)
+                                        return@post
+                                    }
+                                    // When YouTube rejects the token itself, retry
+                                    // once with the direct-URL client instead of
+                                    // showing an error.
                                     if (!forceDirect) {
                                         Diag.w(
                                             "Player",

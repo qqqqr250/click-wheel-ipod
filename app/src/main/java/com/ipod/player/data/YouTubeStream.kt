@@ -555,7 +555,8 @@ object YouTubeStreamClient {
         ).also {
             Diag.i(
                 "YouTubeStream",
-                "SABR ready itag=${sabr.itag} bytes=${sabr.contentLength} token=${poToken.length}",
+                "SABR ready itag=${sabr.itag} bytes=${sabr.contentLength} " +
+                    "token=${poToken.length} cfg=${ustreamer.length}",
             )
         }
     }
