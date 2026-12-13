@@ -110,6 +110,18 @@ the build you install (`keytool -list -v -keystore …`). Add both debug and rel
 fingerprints if you use both builds. API restriction to **YouTube Data API v3** is
 also recommended.
 
+### Playback diagnostics
+
+If a track won't play, open **Settings → Playback Diagnostics**. The screen shows
+the device, Android and System WebView versions plus a short log of the last
+playback attempts. **Share** hands that report to any messaging or email app, so
+a bug report needs no computer or `adb` cable. The log stays in memory only and
+is never uploaded by the app.
+
+A crash during launch is saved on the device. If the app starts again, the
+Settings row says **Last launch crashed** and the same Share button includes the
+stack trace.
+
 ## Build
 
 The toolchain is installed locally in `~/toolchains` (JDK 17 + Android SDK, no root required).

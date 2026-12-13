@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ipod.player.BuildConfig
 import com.ipod.player.data.Album
+import com.ipod.player.data.Diag
 import com.ipod.player.data.MusicLibrary
 import com.ipod.player.data.Song
 import com.ipod.player.data.YouTubeException
@@ -143,6 +144,8 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var youtubeApiKey by remember { mutableStateOf(youtubeStore.apiKey) }
     var youtubePlaylists by remember { mutableStateOf(youtubeStore.loadPlaylists()) }
     var youtubeDialog by remember { mutableStateOf<YouTubeDialog?>(null) }
+    var showDiagnostics by remember { mutableStateOf(false) }
+    val lastLaunchCrashed = remember { Diag.hasCrash(context) }
     var youtubeBusy by remember { mutableStateOf<String?>(null) }
     var promptImportAfterKey by remember { mutableStateOf(false) }
     var youtubeSearchResults by remember { mutableStateOf<List<YouTubeTrack>>(emptyList()) }
@@ -442,6 +445,18 @@ fun IpodApp(autoplayVideoId: String? = null) {
                     onClick = { open(Screen.Settings) },
                 )
             )
+            add(
+                MenuRow(
+                    title = "Playback Diagnostics",
+                    subtitle = if (lastLaunchCrashed) {
+                        "Last launch crashed — tap to share"
+                    } else {
+                        "WebView ${Diag.webViewVersion()}"
+                    },
+                    chevron = true,
+                    onClick = { showDiagnostics = true },
+                )
+            )
         }
     } else {
         buildRows(
@@ -453,6 +468,8 @@ fun IpodApp(autoplayVideoId: String? = null) {
             youtube = youtube,
             open = ::open,
             playQueue = { list, index, shuffle -> playQueue(list, index, shuffle) },
+            showDiagnostics = { showDiagnostics = true },
+            crashOnLastLaunch = lastLaunchCrashed,
         )
     }
 
@@ -554,6 +571,10 @@ fun IpodApp(autoplayVideoId: String? = null) {
                     },
                 )
             }
+        }
+
+        if (showDiagnostics) {
+            DiagnosticsDialog(onDismiss = { showDiagnostics = false })
         }
 
         YouTubeDialogHost(
@@ -659,6 +680,8 @@ private fun buildRows(
     youtube: YouTubeActions,
     open: (Screen) -> Unit,
     playQueue: (List<Song>, Int, Boolean) -> Unit,
+    showDiagnostics: () -> Unit,
+    crashOnLastLaunch: Boolean,
 ): List<MenuRow> = when (screen) {
     Screen.Home -> buildList {
         add(MenuRow("Music", chevron = true, onClick = { open(Screen.Music) }))
@@ -878,7 +901,17 @@ private fun buildRows(
             onClick = { open(Screen.YouTube) },
         ),
         MenuRow("Playback", subtitle = "Background audio"),
-        MenuRow("Version", subtitle = "1.2"),
+        MenuRow(
+            title = "Playback Diagnostics",
+            subtitle = if (crashOnLastLaunch) {
+                "Last launch crashed — tap to share"
+            } else {
+                "WebView ${Diag.webViewVersion()}"
+            },
+            chevron = true,
+            onClick = showDiagnostics,
+        ),
+        MenuRow(title = "Version", subtitle = BuildConfig.VERSION_NAME),
     )
 
     Screen.NowPlaying -> emptyList()

@@ -10,6 +10,7 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.ipod.player.data.Diag
 import com.ipod.player.data.RemoteAudio
 import com.ipod.player.data.SabrDownload
 import com.ipod.player.data.Song
@@ -205,8 +206,10 @@ object Player {
     }
 
     private fun loadRemote(song: Song, token: Int, forceDirect: Boolean) {
+        Diag.i("Player", "resolve \"${song.title}\" direct=$forceDirect")
         val resolver = streamResolver
         if (resolver == null) {
+            Diag.w("Player", "no stream resolver installed")
             streamError = StreamError(song, "YouTube Music playback isn't ready. Try again.")
             notifyChanged()
             return
@@ -242,9 +245,19 @@ object Player {
                                     // When YouTube rejects it, retry once with the
                                     // direct-URL client instead of showing an error.
                                     if (!forceDirect) {
+                                        Diag.w(
+                                            "Player",
+                                            "SABR stream failed, retrying direct: " +
+                                                (error.message ?: error.javaClass.simpleName),
+                                        )
                                         loadRemote(song, token, forceDirect = true)
                                         return@post
                                     }
+                                    Diag.w(
+                                        "Player",
+                                        "playback failed: " +
+                                            (error.message ?: error.javaClass.simpleName),
+                                    )
                                     isPlaying = false
                                     isLoading = false
                                     streamError = StreamError(
@@ -298,6 +311,7 @@ object Player {
         )
         mp.setOnPreparedListener {
             if (token != streamToken) return@setOnPreparedListener
+            Diag.i("Player", "playing ${song.title} (${it.duration} ms)")
             try {
                 it.start()
                 isPlaying = true
@@ -322,6 +336,7 @@ object Player {
             }
         }
         mp.setOnErrorListener { _, what, extra ->
+            Diag.w("Player", "MediaPlayer error $what/$extra on ${song.title}")
             if (token == streamToken) {
                 isPlaying = false
                 isLoading = false

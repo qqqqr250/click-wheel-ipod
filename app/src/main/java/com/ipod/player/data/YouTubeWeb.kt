@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.util.Log
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -120,7 +119,7 @@ object YouTubeWeb {
             android.webkit.WebView.getCurrentWebViewPackage()?.versionName
         }.getOrNull().orEmpty()
         val major = version.substringBefore('.').toIntOrNull() ?: 0
-        Log.i(TAG, "system WebView $version")
+        Diag.i(TAG, "system WebView $version")
         return major >= 100
     }
 
@@ -147,7 +146,7 @@ object YouTubeWeb {
     private fun attachNow() {
         val context = appContext ?: return
         if (webView != null) return
-        Log.i(TAG, "creating hidden page")
+        Diag.i(TAG, "creating hidden page")
         val view = HiddenWebView(context)
         view.setBackgroundColor(0)
         view.isFocusable = false
@@ -175,11 +174,11 @@ object YouTubeWeb {
         )
         view.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                Log.i(TAG, "hidden page loading")
+                Diag.i(TAG, "hidden page loading")
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                Log.i(TAG, "hidden page finished")
+                Diag.i(TAG, "hidden page finished")
                 installHelper(view)
             }
 
@@ -195,7 +194,7 @@ object YouTubeWeb {
                 view: WebView,
                 detail: android.webkit.RenderProcessGoneDetail,
             ): Boolean {
-                Log.w(TAG, "hidden page renderer stopped")
+                Diag.w(TAG, "hidden page renderer stopped")
                 if (view === webView) destroyInternal()
                 return true
             }
@@ -204,7 +203,7 @@ object YouTubeWeb {
         try {
             view.evaluateJavascript(DESKTOP_SCRIPT, null)
         } catch (e: Exception) {
-            Log.w(TAG, "desktop environment script failed", e)
+            Diag.w(TAG, "desktop environment script failed", e)
         }
         // The page is never shown, but resumeTimers keeps JavaScript timers at
         // full rate instead of background-throttled.
@@ -241,7 +240,7 @@ object YouTubeWeb {
             if (result?.contains("function") == true) {
                 if (!pageReady.isCompleted) {
                     pageReady.complete(Unit)
-                    Log.i(TAG, "hidden page ready")
+                    Diag.i(TAG, "hidden page ready")
                 }
             } else {
                 helperInstalled = false
@@ -313,7 +312,7 @@ object YouTubeWeb {
         eval("return await window.__ipodInstallMinter(${JSONObject.quote(integrity.token)});")
         minterInstalled = true
         minterUntilMs = System.currentTimeMillis() + integrity.lifetimeMs / 2
-        Log.i(TAG, "BotGuard minter ready (token ${integrity.token.length} chars)")
+        Diag.i(TAG, "BotGuard minter ready (token ${integrity.token.length} chars)")
 
         mint(videoId)
     }
@@ -321,7 +320,7 @@ object YouTubeWeb {
     private suspend fun mint(videoId: String): String {
         val token = eval("return await window.__ipodMint(${JSONObject.quote(videoId)});") as? String
         if (token.isNullOrBlank()) throw YouTubeException("BotGuard minted no token.")
-        Log.i(TAG, "poToken minted (${token.length} chars)")
+        Diag.i(TAG, "poToken minted (${token.length} chars)")
         return token
     }
 
@@ -338,7 +337,7 @@ object YouTubeWeb {
         if (sts <= 0) throw YouTubeException("YouTube returned no signature timestamp.")
         signatureTimestamp = sts
         nsigLoaded = true
-        Log.i(TAG, "player script ready (sts $sts)")
+        Diag.i(TAG, "player script ready (sts $sts)")
         sts
     }
 
@@ -349,7 +348,7 @@ object YouTubeWeb {
         val result = eval("return await window.__ipodDecipher(${JSONObject.quote(url)});") as? String
             ?: throw YouTubeException("YouTube did not transform the stream URL.")
         val after = result.substringAfter("n=", "").substringBefore('&')
-        Log.i(TAG, "n transform ${before.length} -> ${after.length} chars")
+        Diag.i(TAG, "n transform ${before.length} -> ${after.length} chars")
         return result
     }
 
@@ -392,7 +391,7 @@ object YouTubeWeb {
         if (interpreter.isBlank() || program.isBlank() || globalName.isBlank()) {
             throw YouTubeException("BotGuard challenge was incomplete.")
         }
-        Log.i(
+        Diag.i(
             TAG,
             "challenge $globalName program=${program.length} interpreter=${interpreter.length}",
         )

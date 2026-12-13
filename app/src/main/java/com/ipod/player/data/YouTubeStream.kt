@@ -131,7 +131,7 @@ object YouTubeStreamClient {
             } catch (unplayable: Unplayable) {
                 throw YouTubeException(unplayable.message ?: "This track can't be played.")
             } catch (failure: Exception) {
-                android.util.Log.w(
+                Diag.w(
                     "YouTubeStream",
                     "SABR path unavailable: ${failure.javaClass.simpleName}: ${failure.message}",
                 )
@@ -397,7 +397,7 @@ object YouTubeStreamClient {
      */
     private suspend fun playSabr(videoId: String): RemoteAudio {
         ensureWebConfig()
-        android.util.Log.i("YouTubeStream", "SABR video=$videoId")
+        Diag.i("YouTubeStream", "SABR video=$videoId")
         val poToken = YouTubeWeb.mintPoToken(videoId)
         val signatureTimestamp = YouTubeWeb.ensurePlayerScript()
         val version = webVersion
@@ -553,7 +553,7 @@ object YouTubeStreamClient {
             thumbnailUrl = thumbnail,
             sabr = sabr,
         ).also {
-            android.util.Log.i(
+            Diag.i(
                 "YouTubeStream",
                 "SABR ready itag=${sabr.itag} bytes=${sabr.contentLength} token=${poToken.length}",
             )

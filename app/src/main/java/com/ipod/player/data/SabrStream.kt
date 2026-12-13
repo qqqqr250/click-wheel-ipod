@@ -266,7 +266,7 @@ class SabrDownload(
 
                     PART_SABR_ERROR -> {
                         val error = decodeSabrError(payload)
-                        android.util.Log.w(
+                        Diag.w(
                             "SabrStream",
                             "sabr error type=${error?.first} code=${error?.second} " +
                                 "resp=${response.size}B parts=$seenTypes",
@@ -293,7 +293,7 @@ class SabrDownload(
             selected = true
             playerTimeMs = completedDurationMs
             if (protectionStatus >= 2) {
-                android.util.Log.w(
+                Diag.w(
                     "SabrStream",
                     "round=$requestNumber sps=$protectionStatus " +
                         "bytes=${lock.withLock { contiguousBytes }}",
