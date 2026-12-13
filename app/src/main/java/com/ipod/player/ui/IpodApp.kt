@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.ipod.player.BuildConfig
 import com.ipod.player.data.Album
 import com.ipod.player.data.MusicLibrary
 import com.ipod.player.data.Song
@@ -60,7 +61,7 @@ import kotlin.math.min
 private const val VISIBLE_ROWS = 6
 
 @Composable
-fun IpodApp() {
+fun IpodApp(autoplayVideoId: String? = null) {
     val context = LocalContext.current
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
@@ -361,10 +362,34 @@ fun IpodApp() {
     )
 
     LaunchedEffect(Unit) {
-        Player.streamResolver = { song ->
+        Player.streamResolver = { song, forceDirect ->
             YouTubeStreamClient.resolve(
-                song.videoId ?: throw YouTubeException("This track has no YouTube id.")
+                song.videoId ?: throw YouTubeException("This track has no YouTube id."),
+                forceDirect,
             )
+        }
+    }
+
+    // Debug-only shortcut: `adb shell am start ... --es playVideo <id>` plays a
+    // remote track immediately, without driving the click wheel.
+    if (BuildConfig.DEBUG && !autoplayVideoId.isNullOrBlank()) {
+        LaunchedEffect(autoplayVideoId) {
+            Player.play(
+                listOf(
+                    Song(
+                        id = -2L,
+                        title = "Debug track",
+                        artist = "YouTube Music",
+                        album = "YouTube Music",
+                        durationMs = 0L,
+                        albumId = 0L,
+                        track = 0,
+                        videoId = autoplayVideoId,
+                    )
+                ),
+                0,
+            )
+            if (nav.last().screen !is Screen.NowPlaying) nav.add(NavEntry(Screen.NowPlaying))
         }
     }
 

@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /** A playable audio stream resolved from YouTube Music. */
 data class RemoteAudio(
@@ -14,6 +15,8 @@ data class RemoteAudio(
     val title: String,
     val artist: String,
     val thumbnailUrl: String?,
+    /** Set when the track must be fetched through the SABR endpoint. */
+    val sabr: SabrAudio? = null,
 )
 
 /**
@@ -43,6 +46,10 @@ object YouTubeStreamClient {
     private const val DEFAULT_WEB_VERSION = "1.20261208.11.00"
     private const val DEFAULT_WEB_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
     private const val SONGS_FILTER = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
+
+    private const val YTMUSIC_CLIENT_NAME = "67"
+    private const val YTMUSIC_OSNAME = "Windows"
+    private const val YTMUSIC_OSVERSION = "10.0"
 
     private val cookies = linkedMapOf(
         "PREF" to "hl=en&tz=UTC",
@@ -105,14 +112,33 @@ object YouTubeStreamClient {
         parseSearchResults(root)
     }
 
-    /** Resolve a fresh, playable audio URL for a YouTube video id. */
-    suspend fun resolve(videoId: String): RemoteAudio = withContext(Dispatchers.IO) {
+    /** Resolve a fresh, playable audio stream for a YouTube video id. */
+    suspend fun resolve(videoId: String, forceDirect: Boolean = false): RemoteAudio =
+        withContext(Dispatchers.IO) {
         val id = videoId.trim()
         if (id.isEmpty()) throw YouTubeException("Missing YouTube track id.")
 
         synchronized(lock) {
             if (!primed) prime(id)
         }
+
+        // The Music client needs a proof-of-origin token and the player's
+        // signature timestamp, both produced by the hidden page. This is the
+        // preferred path because it keeps working when direct URLs are locked.
+        if (!forceDirect && YouTubeWeb.isAttached() && YouTubeWeb.supportsSabr()) {
+            try {
+                return@withContext playSabr(id)
+            } catch (unplayable: Unplayable) {
+                throw YouTubeException(unplayable.message ?: "This track can't be played.")
+            } catch (failure: Exception) {
+                android.util.Log.w(
+                    "YouTubeStream",
+                    "SABR path unavailable: ${failure.javaClass.simpleName}: ${failure.message}",
+                )
+                // Fall through to the direct-URL client below.
+            }
+        }
+
         try {
             play(id)
         } catch (_: BotCheck) {
@@ -364,6 +390,176 @@ object YouTubeStreamClient {
         )
     }
 
+    /**
+     * YTMUSIC + poToken path. The Music web client answers with SABR-only
+     * formats, so the returned [RemoteAudio] carries a [SabrAudio] that the
+     * player fetches through the streaming endpoint.
+     */
+    private suspend fun playSabr(videoId: String): RemoteAudio {
+        ensureWebConfig()
+        android.util.Log.i("YouTubeStream", "SABR video=$videoId")
+        val poToken = YouTubeWeb.mintPoToken(videoId)
+        val signatureTimestamp = YouTubeWeb.ensurePlayerScript()
+        val version = webVersion
+
+        val body = JSONObject().apply {
+            put(
+                "context",
+                JSONObject().apply {
+                    put(
+                        "client",
+                        JSONObject().apply {
+                            put("clientName", "WEB_REMIX")
+                            put("clientVersion", version)
+                            put("hl", "en")
+                            put("gl", "US")
+                            put("userAgent", BROWSER_UA)
+                            put("visitorData", visitorData)
+                            put("timeZone", "UTC")
+                            put("utcOffsetMinutes", 0)
+                            put("osName", YTMUSIC_OSNAME)
+                            put("osVersion", YTMUSIC_OSVERSION)
+                            put("screenDensityFloat", 1)
+                            put("screenHeightPoints", 1440)
+                            put("screenPixelDensity", 1)
+                            put("screenWidthPoints", 2560)
+                        },
+                    )
+                },
+            )
+            put("videoId", videoId)
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+            put("isAudioOnly", true)
+            put(
+                "playbackContext",
+                JSONObject().apply {
+                    put(
+                        "contentPlaybackContext",
+                        JSONObject().apply {
+                            put("vis", 0)
+                            put("splay", false)
+                            put("lactMilliseconds", "-1")
+                            put("signatureTimestamp", signatureTimestamp)
+                        },
+                    )
+                },
+            )
+            put(
+                "serviceIntegrityDimensions",
+                JSONObject().apply { put("poToken", poToken) },
+            )
+        }
+
+        val (code, text) = postJson(
+            "https://www.youtube.com/youtubei/v1/player?prettyPrint=false&alt=json",
+            body,
+            mapOf(
+                "User-Agent" to BROWSER_UA,
+                "X-YouTube-Client-Name" to YTMUSIC_CLIENT_NAME,
+                "X-YouTube-Client-Version" to version,
+                "X-Goog-Visitor-Id" to URLEncoder.encode(visitorData, "UTF-8"),
+                "Origin" to "https://www.youtube.com",
+                "Referer" to "https://www.youtube.com/",
+                "Accept-Language" to "en-US,en;q=0.9",
+            ),
+        )
+        if (code !in 200..299) throw SabrUnavailable()
+
+        val json = try {
+            JSONObject(text)
+        } catch (_: Exception) {
+            throw SabrUnavailable()
+        }
+
+        val status = json.optJSONObject("playabilityStatus")
+        val state = status?.optString("status").orEmpty()
+        if (state != "OK") {
+            throw Unplayable(
+                friendlyPlaybackError(state, status?.optString("reason").orEmpty())
+            )
+        }
+
+        val streaming = json.optJSONObject("streamingData") ?: throw SabrUnavailable()
+        val serverUrl = streaming.optString("serverAbrStreamingUrl")
+        if (serverUrl.isBlank()) throw SabrUnavailable()
+
+        val ustreamer = json.optJSONObject("playerConfig")
+            ?.optJSONObject("mediaCommonConfig")
+            ?.optJSONObject("mediaUstreamerRequestConfig")
+            ?.optString("videoPlaybackUstreamerConfig")
+            .orEmpty()
+        if (ustreamer.isBlank()) throw SabrUnavailable()
+
+        val formats = streaming.optJSONArray("adaptiveFormats") ?: JSONArray()
+        val audio = ArrayList<JSONObject>()
+        for (i in 0 until formats.length()) {
+            val format = formats.optJSONObject(i) ?: continue
+            if (format.optString("mimeType").startsWith("audio/")) audio += format
+        }
+        val playable = audio.filter { it.optLong("contentLength") > 0 }
+        if (playable.isEmpty()) throw SabrUnavailable()
+        val chosen = listOf(140, 251, 250, 249, 139)
+            .firstNotNullOfOrNull { itag -> playable.firstOrNull { it.optInt("itag") == itag } }
+            ?: playable.maxBy { it.optLong("bitrate") }
+
+        val details = json.optJSONObject("videoDetails")
+        val title = details?.optString("title").orEmpty().ifBlank { "YouTube Music" }
+        val artist = details?.optString("author").orEmpty().ifBlank { "YouTube Music" }
+        val lengthMs = details?.optString("lengthSeconds")
+            ?.toLongOrNull()
+            ?.times(1000L)
+            ?: chosen.optString("approxDurationMs").toLongOrNull()
+            ?: 0L
+
+        val thumbnails = details?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+        var thumbnail: String? = null
+        if (thumbnails != null) {
+            for (i in 0 until thumbnails.length()) {
+                val url = thumbnails.optJSONObject(i)?.optString("url").orEmpty()
+                if (url.isNotBlank()) thumbnail = url
+            }
+        }
+        if (thumbnail == null) {
+            thumbnail = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        }
+
+        val playableUrl = try {
+            YouTubeWeb.decipher(serverUrl)
+        } catch (_: Exception) {
+            throw SabrUnavailable()
+        }
+
+        val sabr = SabrAudio(
+            serverUrl = playableUrl,
+            ustreamerConfig = ustreamer,
+            itag = chosen.optInt("itag"),
+            lastModified = chosen.optString("lastModified").toLongOrNull() ?: 0L,
+            xtags = chosen.optString("xtags").takeIf { it.isNotBlank() },
+            contentLength = chosen.optLong("contentLength"),
+            durationMs = chosen.optString("approxDurationMs").toLongOrNull() ?: 0L,
+            clientVersion = version,
+            poToken = poToken,
+            audioTrackId = chosen.optJSONObject("audioTrack")
+                ?.optString("id")
+                ?.takeIf { it.isNotBlank() },
+        )
+
+        return RemoteAudio(
+            url = playableUrl,
+            durationMs = lengthMs,
+            title = title,
+            artist = artist,
+            thumbnailUrl = thumbnail,
+            sabr = sabr,
+        ).also {
+            android.util.Log.i(
+                "YouTubeStream",
+                "SABR ready itag=${sabr.itag} bytes=${sabr.contentLength} token=${poToken.length}",
+            )
+        }
+    }
+
     private fun friendlyPlaybackError(state: String, reason: String): String {
         val text = reason.ifBlank { state }
         return when {
@@ -506,4 +702,10 @@ object YouTubeStreamClient {
         .replace("\\/", "/")
 
     private class BotCheck : Exception()
+
+    /** The SABR path could not be used; the direct-URL path may still work. */
+    private class SabrUnavailable : Exception()
+
+    /** YouTube itself says this track cannot be played at all. */
+    private class Unplayable(message: String) : Exception(message)
 }

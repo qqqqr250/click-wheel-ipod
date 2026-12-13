@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ipod.player.data.RemoteAudio
+import com.ipod.player.data.SabrDownload
 import com.ipod.player.data.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,13 +31,14 @@ object Player {
             "(KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
     private var mediaPlayer: MediaPlayer? = null
+    private var mediaSource: SabrDownload? = null
     private var appContext: Context? = null
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var streamToken = 0
 
     /** Resolves a fresh audio URL for a remote track. Set by the UI layer. */
-    var streamResolver: (suspend (Song) -> RemoteAudio)? = null
+    var streamResolver: (suspend (Song, Boolean) -> RemoteAudio)? = null
 
     var current by mutableStateOf<Song?>(null)
         private set
@@ -196,13 +198,13 @@ object Player {
         notifyChanged()
 
         if (song.isRemote) {
-            loadRemote(song, token)
+            loadRemote(song, token, forceDirect = false)
         } else {
             prepare(song, token) { mp -> mp.setDataSource(context, song.uri) }
         }
     }
 
-    private fun loadRemote(song: Song, token: Int) {
+    private fun loadRemote(song: Song, token: Int, forceDirect: Boolean) {
         val resolver = streamResolver
         if (resolver == null) {
             streamError = StreamError(song, "YouTube Music playback isn't ready. Try again.")
@@ -212,26 +214,64 @@ object Player {
         isLoading = true
         notifyChanged()
         scope.launch {
-            val result = runCatching { resolver(song) }
+            val result = runCatching { resolver(song, forceDirect) }
             handler.post {
                 if (token != streamToken || current?.id != song.id) return@post
                 isLoading = false
                 result.onSuccess { audio ->
                     if (audio.durationMs > 0) durationMs = audio.durationMs
-                    prepare(song, token) { mp ->
-                        val ctx = appContext
-                        if (ctx != null) {
-                            mp.setDataSource(
-                                ctx,
-                                android.net.Uri.parse(audio.url),
-                                mapOf(
-                                    "User-Agent" to STREAM_USER_AGENT,
-                                    "Referer" to "https://www.youtube.com/",
-                                    "Origin" to "https://www.youtube.com",
-                                ),
-                            )
-                        } else {
-                            mp.setDataSource(audio.url)
+                    val sabr = audio.sabr
+                    val context = appContext
+                    if (sabr != null && context != null) {
+                        val source = SabrDownload(context, song.videoId.orEmpty(), sabr)
+                        mediaSource = source
+                        source.start(scope)
+                        scope.launch {
+                            val ready = runCatching { source.awaitReady() }
+                            handler.post {
+                                if (token != streamToken || current?.id != song.id) {
+                                    source.close()
+                                    return@post
+                                }
+                                ready.onSuccess {
+                                    prepare(song, token) { mp -> mp.setDataSource(source) }
+                                }.onFailure { error ->
+                                    source.close()
+                                    if (mediaSource === source) mediaSource = null
+                                    // The SABR path needs a WebView-minted token.
+                                    // When YouTube rejects it, retry once with the
+                                    // direct-URL client instead of showing an error.
+                                    if (!forceDirect) {
+                                        loadRemote(song, token, forceDirect = true)
+                                        return@post
+                                    }
+                                    isPlaying = false
+                                    isLoading = false
+                                    streamError = StreamError(
+                                        song,
+                                        error.message?.takeIf { it.isNotBlank() }
+                                            ?: "Can't play this track from YouTube Music.",
+                                    )
+                                    notifyChanged()
+                                }
+                            }
+                        }
+                    } else {
+                        prepare(song, token) { mp ->
+                            val ctx = appContext
+                            if (ctx != null) {
+                                mp.setDataSource(
+                                    ctx,
+                                    android.net.Uri.parse(audio.url),
+                                    mapOf(
+                                        "User-Agent" to STREAM_USER_AGENT,
+                                        "Referer" to "https://www.youtube.com/",
+                                        "Origin" to "https://www.youtube.com",
+                                    ),
+                                )
+                            } else {
+                                mp.setDataSource(audio.url)
+                            }
                         }
                     }
                 }.onFailure { error ->
@@ -306,6 +346,8 @@ object Player {
                 mp.release()
             } catch (_: Exception) {
             }
+            mediaSource?.close()
+            mediaSource = null
             if (song.isRemote) {
                 streamError = StreamError(
                     song,
@@ -327,6 +369,8 @@ object Player {
             }
         }
         mediaPlayer = null
+        mediaSource?.close()
+        mediaSource = null
     }
 
     private fun startTicker() {

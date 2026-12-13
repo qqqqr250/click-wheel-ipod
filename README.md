@@ -51,6 +51,12 @@ private, or bot-checked), and YouTube can change the endpoints at any time. When
 a track can't be played, the iPod offers **Open in YouTube Music** so the official
 app can try instead.
 
+On current devices the app streams through the same protected player path as the
+YouTube Music website, which keeps more tracks playable and survives YouTube's
+bot checks. This needs an up-to-date **Android System WebView** (Chrome 100 or
+newer, which every supported phone has through Play Store updates). On older
+WebViews the app automatically uses the simpler direct-stream path instead.
+
 <p align="center">
   <img src="docs/screenshot-youtube.png" width="320" alt="YouTube Music menu" />
 </p>
