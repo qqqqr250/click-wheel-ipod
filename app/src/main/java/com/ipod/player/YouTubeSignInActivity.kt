@@ -145,6 +145,8 @@ class YouTubeSignInActivity : Activity() {
             userAgentString = chromeUserAgent(this@YouTubeSignInActivity)
             loadsImagesAutomatically = true
             setSupportMultipleWindows(false)
+            @Suppress("DEPRECATION")
+            saveFormData = false
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(

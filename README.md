@@ -89,6 +89,11 @@ The Google session cookies stay in the app's private storage and are only sent
 to `music.youtube.com`. **Sign Out** on the playlists screen deletes them. Search
 and playback keep working without signing in at all.
 
+The app never receives your password: it is entered on Google's own HTTPS page
+inside the sign-in window and goes straight to Google. The app has no code that
+reads that page or logs credentials, and the saved session is excluded from
+Android cloud backups and phone-to-phone transfers.
+
 Imported public playlists from older versions still appear under **Imported
 Playlists** and play normally.
 

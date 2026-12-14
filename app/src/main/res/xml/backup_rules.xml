@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Session cookies are as sensitive as a login. Keep them out of cloud backups
+  and device-to-device transfers; the user can sign in again on a new phone.
+  This file covers Android 11 and older.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="youtube_account.xml" />
+    <exclude domain="root" path="app_webview/" />
+</full-backup-content>
