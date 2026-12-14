@@ -19,7 +19,10 @@ and open it on your phone (allow installing from this source when prompted). And
 ## Features
 
 - **Working click wheel** — drag around the ring to scroll, tap MENU / ◀◀ / ▶▶ / ▶❙❙, center button to select
-- **Classic menus** — Music → Songs · Artists · Albums, Shuffle Songs, Now Playing, Settings
+- **Classic menus** — Music → Cover Flow · Songs · Artists · Albums, Shuffle Songs, Now Playing, Settings
+- **Cover Flow** — flip through album covers with the wheel, reflections and all
+- **Click-wheel sounds** — the little mechanical tick as you scroll and press (can be turned off)
+- **Device colors & themes** — Silver, Black, Blue, Pink or Green body with a Light or Dark screen, remembered across launches
 - **YouTube Music in the iPod** — search and stream tracks in-app with no account
 - **Your playlists** — optionally sign in with Google to play the playlists already in your YouTube Music library
 - **Plays your music** — reads songs from the device through MediaStore; no third-party libraries

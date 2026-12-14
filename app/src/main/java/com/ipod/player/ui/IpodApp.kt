@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,6 +68,35 @@ private const val VISIBLE_ROWS = 6
 @Composable
 fun IpodApp(autoplayVideoId: String? = null) {
     val context = LocalContext.current
+
+    val appearance = remember { AppearanceStore(context) }
+    var deviceColor by remember { mutableStateOf(appearance.deviceColor) }
+    var screenTheme by remember { mutableStateOf(appearance.screenTheme) }
+    var clickSounds by remember { mutableStateOf(appearance.clickSounds) }
+
+    SideEffect {
+        IpodColors.apply(deviceColor, screenTheme)
+        WheelSound.enabled = clickSounds
+    }
+
+    fun chooseDeviceColor(color: DeviceColor) {
+        deviceColor = color
+        appearance.deviceColor = color
+    }
+
+    fun toggleScreenTheme() {
+        screenTheme = if (screenTheme == ScreenTheme.Light) {
+            ScreenTheme.Dark
+        } else {
+            ScreenTheme.Light
+        }
+        appearance.screenTheme = screenTheme
+    }
+
+    fun toggleClickSounds() {
+        clickSounds = !clickSounds
+        appearance.clickSounds = clickSounds
+    }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -604,10 +634,16 @@ fun IpodApp(autoplayVideoId: String? = null) {
             artists = artists,
             currentSong = currentSong,
             youtube = youtube,
+            deviceColor = deviceColor,
+            screenTheme = screenTheme,
+            clickSounds = clickSounds,
             open = ::open,
             playQueue = { list, index, shuffle -> playQueue(list, index, shuffle) },
             showDiagnostics = { showDiagnostics = true },
             crashOnLastLaunch = lastLaunchCrashed,
+            chooseDeviceColor = ::chooseDeviceColor,
+            toggleScreenTheme = ::toggleScreenTheme,
+            toggleClickSounds = ::toggleClickSounds,
         )
     }
 
@@ -624,7 +660,9 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var volumeAccumulator by remember { mutableFloatStateOf(0f) }
 
     val onScroll: (Int) -> Unit = { steps ->
-        if (screen !is Screen.NowPlaying && rows.isNotEmpty()) {
+        if (screen is Screen.CoverFlow && albums.isNotEmpty()) {
+            entry.index = (entry.index + steps).coerceIn(0, albums.lastIndex)
+        } else if (screen !is Screen.NowPlaying && rows.isNotEmpty()) {
             entry.index = (entry.index + steps).coerceIn(0, rows.size - 1)
             if (entry.index < entry.start) {
                 entry.start = entry.index
@@ -648,7 +686,13 @@ fun IpodApp(autoplayVideoId: String? = null) {
         }
     }
 
-    val onSelect: () -> Unit = { rows.getOrNull(entry.index)?.onClick?.invoke() }
+    val onSelect: () -> Unit = {
+        if (screen is Screen.CoverFlow) {
+            albums.getOrNull(entry.index)?.let { open(Screen.AlbumSongs(it)) }
+        } else {
+            rows.getOrNull(entry.index)?.onClick?.invoke()
+        }
+    }
 
     val onMenu: () -> Unit = {
         goBack()
@@ -683,10 +727,18 @@ fun IpodApp(autoplayVideoId: String? = null) {
                 IpodBody(
                     modifier = Modifier.width(deviceWidth).height(deviceHeight),
                     screenContent = {
-                        if (screen is Screen.NowPlaying) {
-                            IpodNowPlayingScreen(Modifier.fillMaxSize())
-                        } else {
-                            IpodMenuScreen(
+                        when (screen) {
+                            is Screen.NowPlaying ->
+                                IpodNowPlayingScreen(Modifier.fillMaxSize())
+
+                            is Screen.CoverFlow ->
+                                IpodCoverFlowScreen(
+                                    albums = albums,
+                                    selectedIndex = entry.index,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+
+                            else -> IpodMenuScreen(
                                 title = titleFor(screen),
                                 rows = rows,
                                 selectedIndex = entry.index,
@@ -816,10 +868,16 @@ private fun buildRows(
     artists: List<String>,
     currentSong: Song?,
     youtube: YouTubeActions,
+    deviceColor: DeviceColor,
+    screenTheme: ScreenTheme,
+    clickSounds: Boolean,
     open: (Screen) -> Unit,
     playQueue: (List<Song>, Int, Boolean) -> Unit,
     showDiagnostics: () -> Unit,
     crashOnLastLaunch: Boolean,
+    chooseDeviceColor: (DeviceColor) -> Unit,
+    toggleScreenTheme: () -> Unit,
+    toggleClickSounds: () -> Unit,
 ): List<MenuRow> = when (screen) {
     Screen.Home -> buildList {
         add(MenuRow("Music", chevron = true, onClick = { open(Screen.Music) }))
@@ -844,11 +902,21 @@ private fun buildRows(
         add(MenuRow("Settings", chevron = true, onClick = { open(Screen.Settings) }))
     }
 
-    Screen.Music -> listOf(
-        MenuRow("Songs", subtitle = countLabel(songs.size), chevron = true, onClick = { open(Screen.Songs) }),
-        MenuRow("Artists", subtitle = countLabel(artists.size), chevron = true, onClick = { open(Screen.Artists) }),
-        MenuRow("Albums", subtitle = countLabel(albums.size), chevron = true, onClick = { open(Screen.Albums) }),
-    )
+    Screen.Music -> buildList {
+        add(
+            MenuRow(
+                "Cover Flow",
+                subtitle = countLabel(albums.size),
+                chevron = true,
+                onClick = { open(Screen.CoverFlow) },
+            )
+        )
+        add(MenuRow("Songs", subtitle = countLabel(songs.size), chevron = true, onClick = { open(Screen.Songs) }))
+        add(MenuRow("Artists", subtitle = countLabel(artists.size), chevron = true, onClick = { open(Screen.Artists) }))
+        add(MenuRow("Albums", subtitle = countLabel(albums.size), chevron = true, onClick = { open(Screen.Albums) }))
+    }
+
+    Screen.CoverFlow -> emptyList()
 
     Screen.Songs ->
         if (songs.isEmpty()) listOf(MenuRow("No songs found"))
@@ -1089,33 +1157,70 @@ private fun buildRows(
         }
     }
 
-    Screen.Settings -> listOf(
-        MenuRow("Songs", subtitle = songs.size.toString()),
-        MenuRow("Albums", subtitle = albums.size.toString()),
-        MenuRow("Artists", subtitle = artists.size.toString()),
+    Screen.Settings -> buildList {
+        add(
+            MenuRow(
+                title = "Device Color",
+                subtitle = deviceColor.label,
+                chevron = true,
+                swatch = deviceColor.swatch,
+                onClick = { open(Screen.DeviceColors) },
+            )
+        )
+        add(
+            MenuRow(
+                title = "Screen Theme",
+                subtitle = screenTheme.label,
+                onClick = toggleScreenTheme,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Click Wheel Sounds",
+                subtitle = if (clickSounds) "On" else "Off",
+                onClick = toggleClickSounds,
+            )
+        )
+        add(MenuRow("Songs", subtitle = songs.size.toString()))
+        add(MenuRow("Albums", subtitle = albums.size.toString()))
+        add(MenuRow("Artists", subtitle = artists.size.toString()))
+        add(
+            MenuRow(
+                title = "YouTube Music",
+                subtitle = when {
+                    youtube.signedIn -> "Signed in"
+                    youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
+                    else -> "Search & stream"
+                },
+                chevron = true,
+                onClick = { open(Screen.YouTube) },
+            )
+        )
+        add(MenuRow("Playback", subtitle = "Background audio"))
+        add(
+            MenuRow(
+                title = "Playback Diagnostics",
+                subtitle = if (crashOnLastLaunch) {
+                    "Last launch crashed — tap to share"
+                } else {
+                    "WebView ${Diag.webViewVersion()}"
+                },
+                chevron = true,
+                onClick = showDiagnostics,
+            )
+        )
+        add(MenuRow(title = "Version", subtitle = BuildConfig.VERSION_NAME))
+    }
+
+    Screen.DeviceColors -> DeviceColor.entries.map { color ->
         MenuRow(
-            title = "YouTube Music",
-            subtitle = when {
-                youtube.signedIn -> "Signed in"
-                youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
-                else -> "Search & stream"
-            },
-            chevron = true,
-            onClick = { open(Screen.YouTube) },
-        ),
-        MenuRow("Playback", subtitle = "Background audio"),
-        MenuRow(
-            title = "Playback Diagnostics",
-            subtitle = if (crashOnLastLaunch) {
-                "Last launch crashed — tap to share"
-            } else {
-                "WebView ${Diag.webViewVersion()}"
-            },
-            chevron = true,
-            onClick = showDiagnostics,
-        ),
-        MenuRow(title = "Version", subtitle = BuildConfig.VERSION_NAME),
-    )
+            title = color.label,
+            subtitle = if (color == deviceColor) "Selected" else null,
+            check = color == deviceColor,
+            swatch = color.swatch,
+            onClick = { chooseDeviceColor(color) },
+        )
+    }
 
     Screen.NowPlaying -> emptyList()
 }

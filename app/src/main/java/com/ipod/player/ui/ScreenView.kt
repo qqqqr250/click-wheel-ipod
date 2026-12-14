@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -115,6 +117,16 @@ private fun MenuRowView(row: MenuRow, selected: Boolean, rowHeight: Dp) {
                 .padding(horizontal = rowHeight * 0.45f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (row.swatch != null) {
+                Box(
+                    Modifier
+                        .size(rowHeight * 0.44f)
+                        .clip(CircleShape)
+                        .background(row.swatch)
+                        .border(1.dp, IpodColors.ScreenDim.copy(alpha = 0.45f), CircleShape)
+                )
+                Spacer(Modifier.width(rowHeight * 0.22f))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = row.title,
@@ -134,6 +146,12 @@ private fun MenuRowView(row: MenuRow, selected: Boolean, rowHeight: Dp) {
                     )
                 }
             }
+            if (row.check) {
+                Checkmark(
+                    color = if (selected) IpodColors.SelectText else IpodColors.SelectTop,
+                    height = rowHeight * 0.36f,
+                )
+            }
             if (row.chevron) {
                 Chevron(
                     color = if (selected) IpodColors.SelectText else IpodColors.ScreenText,
@@ -141,6 +159,22 @@ private fun MenuRowView(row: MenuRow, selected: Boolean, rowHeight: Dp) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun Checkmark(color: Color, height: Dp) {
+    Canvas(Modifier.size(height).padding(height * 0.10f)) {
+        val path = Path().apply {
+            moveTo(size.width * 0.08f, size.height * 0.52f)
+            lineTo(size.width * 0.40f, size.height * 0.84f)
+            lineTo(size.width * 0.94f, size.height * 0.16f)
+        }
+        drawPath(
+            path,
+            color,
+            style = Stroke(width = size.width * 0.14f),
+        )
     }
 }
 
@@ -296,7 +330,7 @@ private fun AlbumArt(song: Song, size: Dp) {
 }
 
 @Composable
-private fun NoteGlyph(size: Dp, color: Color) {
+internal fun NoteGlyph(size: Dp, color: Color) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -355,7 +389,7 @@ private fun ProgressBar(progress: Float, content: Dp) {
 }
 
 @Composable
-private fun StatusBar(title: String, playing: Boolean, battery: Float, height: Dp) {
+internal fun StatusBar(title: String, playing: Boolean, battery: Float, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height)) {
         if (playing) {
             Canvas(
@@ -429,7 +463,7 @@ private fun Battery(level: Float, height: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun rememberBatteryLevel(): Float {
+internal fun rememberBatteryLevel(): Float {
     val context = LocalContext.current
     var level by remember { mutableFloatStateOf(readBatteryLevel(context)) }
 

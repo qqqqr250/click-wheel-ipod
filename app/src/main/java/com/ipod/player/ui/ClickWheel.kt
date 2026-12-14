@@ -161,6 +161,7 @@ private suspend fun PointerInputScope.wheelGestures(
                     actions.value.onScroll(steps)
                     accumulated -= steps * tick
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    repeat(abs(steps).coerceAtMost(4)) { WheelSound.play() }
                 }
             }
 
@@ -174,11 +175,31 @@ private suspend fun PointerInputScope.wheelGestures(
 
     if (totalMove < slop) {
         when (zone) {
-            Zone.Center -> actions.value.onSelect()
-            Zone.Menu -> actions.value.onMenu()
-            Zone.Previous -> actions.value.onPrevious()
-            Zone.Next -> actions.value.onNext()
-            Zone.PlayPause -> actions.value.onPlayPause()
+            Zone.Center -> {
+                WheelSound.play()
+                actions.value.onSelect()
+            }
+
+            Zone.Menu -> {
+                WheelSound.play()
+                actions.value.onMenu()
+            }
+
+            Zone.Previous -> {
+                WheelSound.play()
+                actions.value.onPrevious()
+            }
+
+            Zone.Next -> {
+                WheelSound.play()
+                actions.value.onNext()
+            }
+
+            Zone.PlayPause -> {
+                WheelSound.play()
+                actions.value.onPlayPause()
+            }
+
             Zone.None -> Unit
         }
     }
@@ -209,7 +230,7 @@ private fun DrawScope.drawWheel(pressed: Zone, paint: Paint) {
     // Wheel body
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFCFCFD), IpodColors.WheelMid, IpodColors.WheelDark),
+            colors = listOf(IpodColors.WheelLight, IpodColors.WheelMid, IpodColors.WheelDark),
             center = c,
             radius = radius,
         ),
@@ -217,13 +238,13 @@ private fun DrawScope.drawWheel(pressed: Zone, paint: Paint) {
         center = c,
     )
     drawCircle(
-        color = Color(0x1F000000),
+        color = IpodColors.WheelEdge,
         radius = radius,
         center = c,
         style = Stroke(radius * 0.018f),
     )
     drawCircle(
-        color = Color(0x30FFFFFF),
+        color = IpodColors.WheelHighlight,
         radius = radius - radius * 0.03f,
         center = c,
         style = Stroke(radius * 0.012f),
@@ -231,7 +252,7 @@ private fun DrawScope.drawWheel(pressed: Zone, paint: Paint) {
 
     // Groove between ring and center button
     drawCircle(
-        color = Color(0x16000000),
+        color = IpodColors.WheelGroove,
         radius = centerRadius + radius * 0.014f,
         center = c,
         style = Stroke(radius * 0.014f),
@@ -240,7 +261,7 @@ private fun DrawScope.drawWheel(pressed: Zone, paint: Paint) {
     // Center button
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF1F1F4)),
+            colors = listOf(IpodColors.WheelCenterTop, IpodColors.WheelCenterBottom),
             center = c,
             radius = centerRadius,
         ),
@@ -248,7 +269,7 @@ private fun DrawScope.drawWheel(pressed: Zone, paint: Paint) {
         center = c,
     )
     drawCircle(
-        color = Color(0x33000000),
+        color = IpodColors.WheelEdge,
         radius = centerRadius,
         center = c,
         style = Stroke(radius * 0.009f),
@@ -256,21 +277,21 @@ private fun DrawScope.drawWheel(pressed: Zone, paint: Paint) {
 
     // Touch feedback
     when (pressed) {
-        Zone.Center -> drawCircle(Color(0x14000000), radius = centerRadius, center = c)
+        Zone.Center -> drawCircle(IpodColors.WheelTouch, radius = centerRadius, center = c)
         Zone.Menu -> drawCircle(
-            Color(0x0F000000), radius = radius * 0.24f,
+            IpodColors.WheelTouch, radius = radius * 0.24f,
             center = Offset(c.x, c.y - radius * 0.64f),
         )
         Zone.PlayPause -> drawCircle(
-            Color(0x0F000000), radius = radius * 0.24f,
+            IpodColors.WheelTouch, radius = radius * 0.24f,
             center = Offset(c.x, c.y + radius * 0.64f),
         )
         Zone.Previous -> drawCircle(
-            Color(0x0F000000), radius = radius * 0.24f,
+            IpodColors.WheelTouch, radius = radius * 0.24f,
             center = Offset(c.x - radius * 0.64f, c.y),
         )
         Zone.Next -> drawCircle(
-            Color(0x0F000000), radius = radius * 0.24f,
+            IpodColors.WheelTouch, radius = radius * 0.24f,
             center = Offset(c.x + radius * 0.64f, c.y),
         )
         Zone.None -> Unit

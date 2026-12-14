@@ -10,7 +10,10 @@ import androidx.activity.enableEdgeToEdge
 import com.ipod.player.data.Diag
 import com.ipod.player.data.YouTubeWeb
 import com.ipod.player.player.Player
+import com.ipod.player.ui.AppearanceStore
 import com.ipod.player.ui.IpodApp
+import com.ipod.player.ui.IpodColors
+import com.ipod.player.ui.WheelSound
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,6 +25,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         Player.init(applicationContext)
+        val appearance = AppearanceStore(this)
+        IpodColors.apply(appearance.deviceColor, appearance.screenTheme)
+        WheelSound.init(this)
+        WheelSound.enabled = appearance.clickSounds
         // A blank, hidden YouTube page that mints the proof-of-origin token and
         // decrypts the SABR stream URL. It is created on first use; WebView
         // requires its page and all calls to live on the UI thread.

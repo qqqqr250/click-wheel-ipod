@@ -13,11 +13,13 @@ sealed interface Screen {
     data object Music : Screen
     data object Songs : Screen
     data object Albums : Screen
+    data object CoverFlow : Screen
     data object Artists : Screen
     data class AlbumSongs(val album: Album) : Screen
     data class ArtistSongs(val artist: String) : Screen
     data object NowPlaying : Screen
     data object Settings : Screen
+    data object DeviceColors : Screen
     data object YouTube : Screen
     data object YouTubePlaylists : Screen
     data class YouTubePlaylistTracks(val playlistId: String, val title: String) : Screen
@@ -62,6 +64,8 @@ class MenuRow(
     val title: String,
     val subtitle: String? = null,
     val chevron: Boolean = false,
+    val check: Boolean = false,
+    val swatch: androidx.compose.ui.graphics.Color? = null,
     val onClick: (() -> Unit)? = null,
 )
 
@@ -70,11 +74,13 @@ fun titleFor(screen: Screen): String = when (screen) {
     Screen.Music -> "Music"
     Screen.Songs -> "Songs"
     Screen.Albums -> "Albums"
+    Screen.CoverFlow -> "Cover Flow"
     Screen.Artists -> "Artists"
     is Screen.AlbumSongs -> screen.album.title
     is Screen.ArtistSongs -> screen.artist
     Screen.NowPlaying -> "Now Playing"
     Screen.Settings -> "Settings"
+    Screen.DeviceColors -> "Device Color"
     Screen.YouTube -> "YouTube Music"
     Screen.YouTubePlaylists -> "Playlists"
     is Screen.YouTubePlaylistTracks -> screen.title
