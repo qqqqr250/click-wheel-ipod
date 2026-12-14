@@ -23,8 +23,8 @@ class MainActivity : ComponentActivity() {
         )
         Player.init(applicationContext)
         // A blank, hidden YouTube page that mints the proof-of-origin token and
-        // decrypts the SABR stream URL. It runs on its own thread and is created
-        // on first use, so WebView startup never stalls the click wheel.
+        // decrypts the SABR stream URL. It is created on first use; WebView
+        // requires its page and all calls to live on the UI thread.
         YouTubeWeb.register(this)
         val autoplayVideo = if (BuildConfig.DEBUG) intent.getStringExtra("playVideo") else null
         if (BuildConfig.DEBUG && intent.getBooleanExtra("forceSabr", false)) {

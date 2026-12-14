@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.Looper
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -34,10 +33,11 @@ import java.util.concurrent.ConcurrentHashMap
  * Both run in a blank page on the youtube.com origin. Nothing is rendered and
  * no audio is fetched here.
  *
- * The page lives on its own looper thread. Constructing a WebView and starting
- * its renderer can take seconds, and doing that on the UI thread would freeze
- * the click wheel and can trip Android's input-dispatch timeout. The thread is
- * process-wide and is reused for every track.
+ * The page lives on the UI thread. Newer WebView versions reject construction
+ * on any other thread ("Calling methods on another thread than the UI thread"),
+ * so every WebView call here is posted to the main looper. The page is blank
+ * and never attached to a window, and JavaScript runs asynchronously, so this
+ * does not block the click wheel.
  */
 object YouTubeWeb {
 
@@ -65,7 +65,6 @@ object YouTubeWeb {
     private val attachMutex = Mutex()
 
     @Volatile private var appContext: Context? = null
-    @Volatile private var webThread: HandlerThread? = null
     @Volatile private var webHandler: Handler? = null
 
     @Volatile private var webView: WebView? = null
@@ -85,9 +84,7 @@ object YouTubeWeb {
         if (appContext != null) return
         val context = activity.applicationContext ?: activity
         appContext = context
-        val thread = HandlerThread("youtube-web").apply { start() }
-        webThread = thread
-        webHandler = Handler(thread.looper)
+        webHandler = Handler(Looper.getMainLooper())
         sabrSupported = detectSabrSupport(context)
         assetScript = runCatching {
             context.assets.open("youtube_web.js")
