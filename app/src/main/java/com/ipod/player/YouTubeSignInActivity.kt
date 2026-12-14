@@ -39,9 +39,26 @@ class YouTubeSignInActivity : Activity() {
             "https://accounts.google.com/ServiceLogin?service=youtube" +
                 "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
-        private const val DESKTOP_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
+        /**
+         * Google rejects embedded browsers that advertise themselves as desktop
+         * Chrome while the WebView still sends Android client hints. Presenting
+         * the same reduced mobile Chrome user agent the Play Store build sends
+         * keeps the UA and the client hints consistent.
+         */
+        private fun chromeUserAgent(context: Context): String {
+            val fallback = "158.0.0.0"
+            val default = runCatching {
+                android.webkit.WebSettings.getDefaultUserAgent(context)
+            }.getOrDefault("")
+            val version = Regex("Chrome/([\\d.]+)")
+                .find(default)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.ifBlank { fallback }
+                ?: fallback
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/$version Mobile Safari/537.36"
+        }
 
         fun intent(context: Context): Intent =
             Intent(context, YouTubeSignInActivity::class.java)
@@ -125,7 +142,7 @@ class YouTubeSignInActivity : Activity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            userAgentString = DESKTOP_UA
+            userAgentString = chromeUserAgent(this@YouTubeSignInActivity)
             loadsImagesAutomatically = true
             setSupportMultipleWindows(false)
         }
@@ -142,9 +159,16 @@ class YouTubeSignInActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
                 Diag.i("SignIn", "finished on $host")
-                // Google redirects to the Music home page after a successful
-                // sign-in. Close automatically when the page is really Music
-                // (a consent prompt has a different title and stays open).
+                // Google sets SAPISID on the YouTube domain only after a
+                // successful login, whatever language the page title is in.
+                if (host.endsWith("youtube.com") &&
+                    YouTubeAccount.harvestCookies().contains("SAPISID=")
+                ) {
+                    attemptFinish(auto = true)
+                    return
+                }
+                // The Music home page also means success; a consent prompt has
+                // a different title and stays open.
                 val title = view.title.orEmpty()
                 if (host == "music.youtube.com" &&
                     title.contains("YouTube Music", ignoreCase = true)
