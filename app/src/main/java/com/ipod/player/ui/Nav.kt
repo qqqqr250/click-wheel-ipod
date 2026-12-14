@@ -21,6 +21,8 @@ sealed interface Screen {
     data object YouTube : Screen
     data object YouTubePlaylists : Screen
     data class YouTubePlaylistTracks(val playlistId: String, val title: String) : Screen
+    data object YouTubeAccountPlaylists : Screen
+    data class YouTubeAccountTracks(val playlistId: String, val title: String) : Screen
     data class YouTubeSearchResults(val query: String) : Screen
 }
 
@@ -28,6 +30,8 @@ class YouTubeActions(
     val playlists: List<YouTubePlaylist>,
     val searchResults: List<YouTubeTrack>,
     val hasApiKey: Boolean,
+    val signedIn: Boolean,
+    val accountPlaylists: List<YouTubePlaylist>,
     val onImport: () -> Unit,
     val onApiKey: () -> Unit,
     val onSearch: () -> Unit,
@@ -38,6 +42,15 @@ class YouTubeActions(
     val onPlaySearchResult: (Int) -> Unit,
     val onRefresh: (YouTubePlaylist) -> Unit,
     val onDelete: (YouTubePlaylist) -> Unit,
+    val onSignIn: () -> Unit,
+    val onSignOut: () -> Unit,
+    val onOpenAccountPlaylists: () -> Unit,
+    val onRefreshAccountPlaylists: () -> Unit,
+    val onOpenAccountPlaylist: (YouTubePlaylist) -> Unit,
+    val onPlayAccountPlaylist: (YouTubePlaylist) -> Unit,
+    val onPlayAccountTrack: (YouTubePlaylist, YouTubeTrack) -> Unit,
+    val onOpenAccountExternal: (String) -> Unit,
+    val accountTracks: (String) -> List<YouTubeTrack>,
 )
 
 class NavEntry(val screen: Screen) {
@@ -65,5 +78,7 @@ fun titleFor(screen: Screen): String = when (screen) {
     Screen.YouTube -> "YouTube Music"
     Screen.YouTubePlaylists -> "Playlists"
     is Screen.YouTubePlaylistTracks -> screen.title
+    Screen.YouTubeAccountPlaylists -> "Your Playlists"
+    is Screen.YouTubeAccountTracks -> screen.title
     is Screen.YouTubeSearchResults -> "Search"
 }

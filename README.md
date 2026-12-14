@@ -20,7 +20,8 @@ and open it on your phone (allow installing from this source when prompted). And
 
 - **Working click wheel** — drag around the ring to scroll, tap MENU / ◀◀ / ▶▶ / ▶❙❙, center button to select
 - **Classic menus** — Music → Songs · Artists · Albums, Shuffle Songs, Now Playing, Settings
-- **YouTube Music in the iPod** — search YouTube Music and stream tracks in-app (no account or API key needed)
+- **YouTube Music in the iPod** — search and stream tracks in-app with no account
+- **Your playlists** — optionally sign in with Google to play the playlists already in your YouTube Music library
 - **Plays your music** — reads songs from the device through MediaStore; no third-party libraries
 - **Now Playing screen** — album art, progress bar, elapsed / total time, shuffle indicator
 - **Volume by wheel** — turn the wheel on the Now Playing screen to change volume
@@ -74,6 +75,20 @@ WebViews the app automatically uses the simpler direct-stream path instead.
 
 No API key is needed for search or playback.
 
+### Your playlists (optional sign-in)
+
+**YouTube Music → Your Playlists** can show the playlists from your own library,
+including private ones. Tap it and sign in with Google in the page that opens;
+the app then reads the same private web endpoints the Music site uses. There is
+no Google Cloud project and no API key.
+
+The Google session cookies stay in the app's private storage and are only sent
+to `music.youtube.com`. **Sign Out** on the playlists screen deletes them. Search
+and playback keep working without signing in at all.
+
+Imported public playlists from older versions still appear under **Imported
+Playlists** and play normally.
+
 ### Playback diagnostics
 
 If a track won't play, open **Settings → Playback Diagnostics**. The screen shows
@@ -95,7 +110,7 @@ source ./env.sh
 ./gradlew assembleDebug          # or: $GRADLE --no-daemon :app:assembleDebug
 ```
 
-APK output: `app/build/outputs/apk/debug/app-debug.apk`
+APK output: `app/build/outputs/apk/debug/ipod-<version>-debug.apk`
 
 ### Release build
 
@@ -114,7 +129,7 @@ source ./env.sh
 ./gradlew assembleRelease
 ```
 
-APK output: `app/build/outputs/apk/release/app-release.apk`
+APK output: `app/build/outputs/apk/release/ipod-<version>.apk`
 
 ## Run on your phone
 

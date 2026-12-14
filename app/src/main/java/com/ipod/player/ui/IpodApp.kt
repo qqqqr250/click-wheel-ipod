@@ -1,6 +1,7 @@
 package com.ipod.player.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -42,10 +43,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ipod.player.BuildConfig
+import com.ipod.player.YouTubeSignInActivity
 import com.ipod.player.data.Album
 import com.ipod.player.data.Diag
 import com.ipod.player.data.MusicLibrary
 import com.ipod.player.data.Song
+import com.ipod.player.data.YouTubeAccount
 import com.ipod.player.data.YouTubeException
 import com.ipod.player.data.YouTubeMusicApi
 import com.ipod.player.data.YouTubePlaylist
@@ -149,6 +152,11 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var youtubeBusy by remember { mutableStateOf<String?>(null) }
     var promptImportAfterKey by remember { mutableStateOf(false) }
     var youtubeSearchResults by remember { mutableStateOf<List<YouTubeTrack>>(emptyList()) }
+    var accountSignedIn by remember { mutableStateOf(YouTubeAccount.isSignedIn(context)) }
+    var accountPlaylists by remember { mutableStateOf<List<YouTubePlaylist>>(emptyList()) }
+    var accountTracks by remember {
+        mutableStateOf<Map<String, List<YouTubeTrack>>>(emptyMap())
+    }
 
     fun showYouTubeError(error: Exception) {
         youtubeDialog = YouTubeDialog.Error(
@@ -313,6 +321,107 @@ fun IpodApp(autoplayVideoId: String? = null) {
         }
     }
 
+    // Signed-in library -----------------------------------------------------------
+
+    fun isAuthFailure(error: Exception): Boolean {
+        val message = error.message.orEmpty()
+        return message.contains("session", ignoreCase = true) ||
+            message.contains("sign in", ignoreCase = true)
+    }
+
+    fun resetAccount() {
+        YouTubeAccount.signOut(context)
+        accountSignedIn = false
+        accountPlaylists = emptyList()
+        accountTracks = emptyMap()
+    }
+
+    fun fetchAccountPlaylists(openAfterLoad: Boolean) {
+        if (!YouTubeAccount.isSignedIn(context)) {
+            accountSignedIn = false
+            youtubeDialog = YouTubeDialog.Error(
+                "Sign in to YouTube Music to see the playlists in your library."
+            )
+            return
+        }
+        youtubeBusy = "Loading your playlists…"
+        coroutineScope.launch {
+            try {
+                val loaded = YouTubeAccount.libraryPlaylists(context)
+                accountPlaylists = loaded.sortedBy { it.title.lowercase() }
+                if (openAfterLoad && nav.last().screen !is Screen.YouTubeAccountPlaylists) {
+                    open(Screen.YouTubeAccountPlaylists)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isAuthFailure(e)) resetAccount()
+                showYouTubeError(e)
+            } finally {
+                youtubeBusy = null
+            }
+        }
+    }
+
+    fun openAccountPlaylist(playlist: YouTubePlaylist) {
+        if (accountTracks.containsKey(playlist.id)) {
+            open(Screen.YouTubeAccountTracks(playlist.id, playlist.title))
+            return
+        }
+        youtubeBusy = "Loading ${playlist.title}…"
+        coroutineScope.launch {
+            try {
+                val tracks = YouTubeAccount.playlistTracks(context, playlist.id)
+                if (tracks.isEmpty()) {
+                    youtubeDialog = YouTubeDialog.Error(
+                        "\"${playlist.title}\" has no playable tracks."
+                    )
+                    return@launch
+                }
+                accountTracks = accountTracks + (playlist.id to tracks)
+                open(Screen.YouTubeAccountTracks(playlist.id, playlist.title))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isAuthFailure(e)) resetAccount()
+                showYouTubeError(e)
+            } finally {
+                youtubeBusy = null
+            }
+        }
+    }
+
+    fun signOutAccount() {
+        resetAccount()
+        while (nav.size > 1) {
+            val top = nav.last().screen
+            if (top is Screen.YouTubeAccountPlaylists ||
+                top is Screen.YouTubeAccountTracks
+            ) {
+                goBack()
+            } else {
+                break
+            }
+        }
+    }
+
+    val signInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cookies = result.data?.getStringExtra(YouTubeSignInActivity.EXTRA_COOKIES)
+        if (result.resultCode == Activity.RESULT_OK && !cookies.isNullOrBlank()) {
+            YouTubeAccount.saveCookies(context, cookies)
+            accountSignedIn = true
+            accountPlaylists = emptyList()
+            accountTracks = emptyMap()
+            fetchAccountPlaylists(openAfterLoad = true)
+        }
+    }
+
+    fun startSignIn() {
+        signInLauncher.launch(YouTubeSignInActivity.intent(context))
+    }
+
     fun openYouTubeSongExternally(song: Song) {
         pauseLocalForYouTube()
         val videoId = song.videoId ?: return
@@ -330,6 +439,8 @@ fun IpodApp(autoplayVideoId: String? = null) {
         playlists = youtubePlaylists,
         searchResults = youtubeSearchResults,
         hasApiKey = youtubeApiKey.isNotBlank(),
+        signedIn = accountSignedIn,
+        accountPlaylists = accountPlaylists,
         onImport = {
             youtubeDialog = if (youtubeApiKey.isBlank()) {
                 YouTubeDialog.ApiKeyRequired
@@ -362,6 +473,33 @@ fun IpodApp(autoplayVideoId: String? = null) {
         },
         onRefresh = ::refreshPlaylist,
         onDelete = { youtubeDialog = YouTubeDialog.Delete(it) },
+        onSignIn = ::startSignIn,
+        onSignOut = ::signOutAccount,
+        onOpenAccountPlaylists = {
+            if (accountPlaylists.isEmpty()) {
+                fetchAccountPlaylists(openAfterLoad = true)
+            } else {
+                open(Screen.YouTubeAccountPlaylists)
+            }
+        },
+        onRefreshAccountPlaylists = {
+            accountTracks = emptyMap()
+            fetchAccountPlaylists(openAfterLoad = false)
+        },
+        onOpenAccountPlaylist = ::openAccountPlaylist,
+        onPlayAccountPlaylist = { playlist ->
+            playYouTubeTracks(accountTracks[playlist.id].orEmpty(), 0, playlist.id)
+        },
+        onPlayAccountTrack = { playlist, track ->
+            val tracks = accountTracks[playlist.id].orEmpty()
+            val index = tracks.indexOfFirst { it.videoId == track.videoId }
+            playYouTubeTracks(tracks, index.coerceAtLeast(0), playlist.id)
+        },
+        onOpenAccountExternal = { playlistId ->
+            pauseLocalForYouTube()
+            YouTubeLinks.openPlaylist(context, playlistId)
+        },
+        accountTracks = { id -> accountTracks[id].orEmpty() },
     )
 
     LaunchedEffect(Unit) {
@@ -689,8 +827,8 @@ private fun buildRows(
             MenuRow(
                 title = "YouTube Music",
                 subtitle = when {
+                    youtube.signedIn -> "Signed in"
                     youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
-                    youtube.hasApiKey -> "Search or import"
                     else -> "Search music"
                 },
                 chevron = true,
@@ -763,10 +901,27 @@ private fun buildRows(
                 onClick = youtube.onSearch,
             )
         )
+        add(
+            MenuRow(
+                title = "Your Playlists",
+                subtitle = when {
+                    !youtube.signedIn -> "Sign in to your Google account"
+                    youtube.accountPlaylists.isNotEmpty() ->
+                        countLabel(youtube.accountPlaylists.size)
+                    else -> "From YouTube Music"
+                },
+                chevron = true,
+                onClick = if (youtube.signedIn) {
+                    youtube.onOpenAccountPlaylists
+                } else {
+                    youtube.onSignIn
+                },
+            )
+        )
         if (youtube.playlists.isNotEmpty()) {
             add(
                 MenuRow(
-                    title = "My Playlists",
+                    title = "Imported Playlists",
                     subtitle = countLabel(youtube.playlists.size),
                     chevron = true,
                     onClick = { open(Screen.YouTubePlaylists) },
@@ -849,6 +1004,74 @@ private fun buildRows(
         }
     }
 
+    Screen.YouTubeAccountPlaylists -> buildList {
+        add(
+            MenuRow(
+                title = "Refresh",
+                subtitle = "Reload from YouTube Music",
+                onClick = youtube.onRefreshAccountPlaylists,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Sign Out",
+                subtitle = "Remove the saved Google session",
+                onClick = youtube.onSignOut,
+            )
+        )
+        if (youtube.accountPlaylists.isEmpty()) {
+            add(MenuRow("No playlists", subtitle = "Create playlists in YouTube Music"))
+        } else {
+            youtube.accountPlaylists.forEach { playlist ->
+                add(
+                    MenuRow(
+                        title = playlist.title,
+                        subtitle = playlist.channelTitle.ifBlank { "Playlist" },
+                        chevron = true,
+                        onClick = { youtube.onOpenAccountPlaylist(playlist) },
+                    )
+                )
+            }
+        }
+    }
+
+    is Screen.YouTubeAccountTracks -> {
+        val playlist = youtube.accountPlaylists
+            .firstOrNull { it.id == screen.playlistId }
+        val tracks = youtube.accountTracks(screen.playlistId)
+        buildList {
+            add(
+                MenuRow(
+                    title = "Play All",
+                    subtitle = "Stream in the iPod",
+                    onClick = { playlist?.let { youtube.onPlayAccountPlaylist(it) } },
+                )
+            )
+            add(
+                MenuRow(
+                    title = "Open in YouTube Music",
+                    subtitle = "Play in the official app",
+                    onClick = { youtube.onOpenAccountExternal(screen.playlistId) },
+                )
+            )
+            if (tracks.isEmpty()) {
+                add(MenuRow("Loading…"))
+            } else {
+                tracks.forEach { track ->
+                    add(
+                        MenuRow(
+                            title = track.title,
+                            subtitle = track.artist,
+                            onClick = {
+                                playlist?.let { youtube.onPlayAccountTrack(it, track) }
+                            },
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     is Screen.YouTubeSearchResults -> buildList {
         add(MenuRow("Search Again", subtitle = "New search", chevron = true, onClick = youtube.onSearch))
         if (youtube.searchResults.isEmpty()) {
@@ -872,10 +1095,10 @@ private fun buildRows(
         MenuRow("Artists", subtitle = artists.size.toString()),
         MenuRow(
             title = "YouTube Music",
-            subtitle = if (youtube.playlists.isNotEmpty()) {
-                countLabel(youtube.playlists.size)
-            } else {
-                "Search & stream"
+            subtitle = when {
+                youtube.signedIn -> "Signed in"
+                youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
+                else -> "Search & stream"
             },
             chevron = true,
             onClick = { open(Screen.YouTube) },
