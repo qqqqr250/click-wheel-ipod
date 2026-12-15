@@ -46,8 +46,10 @@ import kotlin.math.min
 fun IpodCoverFlowScreen(
     albums: List<Album>,
     selectedIndex: Int,
+    style: CoverFlowStyle = CoverFlowStyle.Original,
     modifier: Modifier = Modifier,
 ) {
+    val big = style == CoverFlowStyle.Big
     val battery = rememberBatteryLevel()
     val playing = Player.isPlaying
 
@@ -75,8 +77,12 @@ fun IpodCoverFlowScreen(
             } else {
                 val selected = selectedIndex.coerceIn(0, albums.lastIndex)
                 val album = albums[selected]
-                val carouselH = contentH * 0.67f
-                val cover = min(screenW.value * 0.42f, carouselH.value * 0.82f).dp
+                val carouselH = if (big) contentH * 0.73f else contentH * 0.67f
+                val cover = if (big) {
+                    min(screenW.value * 0.62f, carouselH.value * 0.90f).dp
+                } else {
+                    min(screenW.value * 0.42f, carouselH.value * 0.82f).dp
+                }
 
                 Box(
                     Modifier
@@ -84,13 +90,14 @@ fun IpodCoverFlowScreen(
                         .height(carouselH)
                 ) {
                     albums.withIndex()
-                        .filter { abs(it.index - animatedIndex) <= 2.3f }
+                        .filter { abs(it.index - animatedIndex) <= (if (big) 1.7f else 2.3f) }
                         .sortedByDescending { abs(it.index - animatedIndex) }
                         .forEach { (index, item) ->
                             CoverFlowItem(
                                 album = item,
                                 distance = index - animatedIndex,
                                 cover = cover,
+                                big = big,
                             )
                         }
                 }
@@ -129,6 +136,7 @@ private fun BoxScope.CoverFlowItem(
     album: Album,
     distance: Float,
     cover: Dp,
+    big: Boolean,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -142,10 +150,10 @@ private fun BoxScope.CoverFlowItem(
     }
 
     val away = abs(distance)
-    val scale = (1f - away * 0.13f).coerceIn(0.55f, 1f)
+    val scale = (1f - away * (if (big) 0.17f else 0.13f)).coerceIn(0.55f, 1f)
     val alpha = (1f - away * 0.20f).coerceIn(0.26f, 1f)
-    val rotation = (-distance * 40f).coerceIn(-58f, 58f)
-    val translate = with(density) { (cover * 0.68f * distance).toPx() }
+    val rotation = (-distance * (if (big) 30f else 40f)).coerceIn(-58f, 58f)
+    val translate = with(density) { (cover * (if (big) 0.82f else 0.68f) * distance).toPx() }
     val camera = with(density) { 12f * density.density }
 
     Column(
@@ -170,7 +178,7 @@ private fun BoxScope.CoverFlowItem(
 }
 
 @Composable
-private fun CoverArt(art: ImageBitmap?, size: Dp) {
+internal fun CoverArt(art: ImageBitmap?, size: Dp) {
     val shape = RoundedCornerShape(size * 0.05f)
     if (art != null) {
         Image(
@@ -199,7 +207,7 @@ private fun CoverArt(art: ImageBitmap?, size: Dp) {
 }
 
 @Composable
-private fun CoverReflection(art: ImageBitmap?, size: Dp) {
+internal fun CoverReflection(art: ImageBitmap?, size: Dp) {
     val height = size * 0.18f
     if (art == null) return
     Box(

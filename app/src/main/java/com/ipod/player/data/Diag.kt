@@ -90,13 +90,19 @@ object Diag {
 
     private const val CRASH_MAX_AGE_MS = 72L * 60 * 60 * 1000
 
-    private fun crashFile(context: Context) = File(context.filesDir, "last-crash.txt")
+    // Scoping the file to the version means a crash from an older install is
+    // never reported as "last launch" after an update.
+    private fun crashFile(context: Context) =
+        File(context.filesDir, "last-crash-${BuildConfig.VERSION_CODE}.txt")
 
     private fun crashIsRecent(context: Context): Boolean {
-        val file = crashFile(context)
-        if (!file.exists()) return false
-        val recent = System.currentTimeMillis() - file.lastModified() < CRASH_MAX_AGE_MS
-        if (!recent) runCatching { file.delete() }
+        val current = crashFile(context)
+        context.filesDir.listFiles { file ->
+            file.name.startsWith("last-crash") && file.name != current.name
+        }?.forEach { runCatching { it.delete() } }
+        if (!current.exists()) return false
+        val recent = System.currentTimeMillis() - current.lastModified() < CRASH_MAX_AGE_MS
+        if (!recent) runCatching { current.delete() }
         return recent
     }
 

@@ -20,6 +20,12 @@ sealed interface Screen {
     data object NowPlaying : Screen
     data object Settings : Screen
     data object DeviceColors : Screen
+    data object RepeatScreen : Screen
+    data object SleepTimerScreen : Screen
+    data object WheelSizeScreen : Screen
+    data object WheelSensitivityScreen : Screen
+    data object CoverFlowStyleScreen : Screen
+    data object About : Screen
     data object YouTube : Screen
     data object YouTubePlaylists : Screen
     data class YouTubePlaylistTracks(val playlistId: String, val title: String) : Screen
@@ -66,6 +72,8 @@ class MenuRow(
     val chevron: Boolean = false,
     val check: Boolean = false,
     val swatch: androidx.compose.ui.graphics.Color? = null,
+    val art: Song? = null,
+    val help: String? = null,
     val onClick: (() -> Unit)? = null,
 )
 
@@ -81,6 +89,12 @@ fun titleFor(screen: Screen): String = when (screen) {
     Screen.NowPlaying -> "Now Playing"
     Screen.Settings -> "Settings"
     Screen.DeviceColors -> "Device Color"
+    Screen.RepeatScreen -> "Repeat"
+    Screen.SleepTimerScreen -> "Sleep Timer"
+    Screen.WheelSizeScreen -> "Click Wheel Size"
+    Screen.WheelSensitivityScreen -> "Wheel Sensitivity"
+    Screen.CoverFlowStyleScreen -> "Cover Flow"
+    Screen.About -> "About"
     Screen.YouTube -> "YouTube Music"
     Screen.YouTubePlaylists -> "Playlists"
     is Screen.YouTubePlaylistTracks -> screen.title

@@ -62,6 +62,7 @@ fun IpodMenuScreen(
     rows: List<MenuRow>,
     selectedIndex: Int,
     startIndex: Int,
+    splitScreen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val battery = rememberBatteryLevel()
@@ -73,21 +74,198 @@ fun IpodMenuScreen(
         Column(Modifier.fillMaxSize()) {
             StatusBar(title, playing, battery, statusH)
             val end = min(startIndex + VISIBLE_ROWS, rows.size)
-            for (i in startIndex until end) {
-                MenuRowView(
-                    row = rows[i],
-                    selected = i == selectedIndex,
-                    rowHeight = rowH,
-                )
+            if (splitScreen) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier
+                            .weight(1.28f)
+                            .fillMaxSize()
+                            .background(IpodColors.ScreenBg)
+                    ) {
+                        for (i in startIndex until end) {
+                            MenuRowView(
+                                row = rows[i],
+                                selected = i == selectedIndex,
+                                rowHeight = rowH,
+                                compact = true,
+                            )
+                        }
+                    }
+                    PreviewPane(
+                        row = rows.getOrNull(selectedIndex),
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                    )
+                }
+            } else {
+                for (i in startIndex until end) {
+                    MenuRowView(
+                        row = rows[i],
+                        selected = i == selectedIndex,
+                        rowHeight = rowH,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun PreviewPane(row: MenuRow?, modifier: Modifier) {
+    val nowPlaying = com.ipod.player.player.Player.current
+    val song = row?.art
+
+    BoxWithConstraints(
+        modifier.background(
+            Brush.verticalGradient(
+                listOf(Color(0xFF4A566B), Color(0xFF232A36), Color(0xFF161B24))
+            )
+        )
+    ) {
+        val paneW = maxWidth
+        val paneH = maxHeight
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color(0x33FFFFFF))
+        )
+
+        if (row?.help != null) {
+            val helpTitleSize = (paneH.value * 0.085f).sp
+            val helpBodySize = (paneH.value * 0.058f).sp
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = paneW * 0.08f, vertical = paneH * 0.055f),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = "SETTING",
+                    color = Color(0xFFAEB9CC),
+                    fontSize = (paneH.value * 0.038f).sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(paneH * 0.018f))
+                Text(
+                    text = row.title,
+                    color = Color.White,
+                    fontSize = helpTitleSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(paneH * 0.022f))
+                Text(
+                    text = row.help,
+                    color = Color(0xCCFFFFFF),
+                    fontSize = helpBodySize,
+                    lineHeight = (paneH.value * 0.072f).sp,
+                    maxLines = 6,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (row.subtitle != null) {
+                    Spacer(Modifier.height(paneH * 0.035f))
+                    Box(
+                        Modifier.background(
+                            Color(0x26FFFFFF),
+                            RoundedCornerShape(paneH * 0.012f),
+                        )
+                    ) {
+                        Text(
+                            text = row.subtitle,
+                            color = Color(0xFFD7E4FF),
+                            fontSize = (paneH.value * 0.050f).sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(
+                                horizontal = paneW * 0.05f,
+                                vertical = paneH * 0.010f,
+                            ),
+                        )
+                    }
+                }
+            }
+        } else if (song != null) {
+            val art = min(paneW.value * 0.68f, paneH.value * 0.52f).dp
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = paneW * 0.06f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                PreviewArt(song, art)
+                Spacer(Modifier.height(paneH * 0.035f))
+                Text(
+                    text = song.title,
+                    color = Color.White,
+                    fontSize = (paneH.value * 0.070f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = song.artist,
+                    color = Color(0xB3FFFFFF),
+                    fontSize = (paneH.value * 0.055f).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = paneW * 0.08f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                NoteGlyph(
+                    size = min(paneW.value * 0.32f, paneH.value * 0.22f).dp,
+                    color = Color(0x66FFFFFF),
+                )
+                Spacer(Modifier.height(paneH * 0.03f))
+                Text(
+                    text = if (nowPlaying == null) "iPod" else "Now Playing",
+                    color = Color(0xCCFFFFFF),
+                    fontSize = (paneH.value * 0.048f).sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (nowPlaying != null) {
+                    Text(
+                        text = nowPlaying.title,
+                        color = Color(0x99FFFFFF),
+                        fontSize = (paneH.value * 0.036f).sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewArt(song: Song, size: Dp) {
+    val context = LocalContext.current
+    val art by produceState<ImageBitmap?>(initialValue = null, song.id, song.artworkUrl) {
+        value = ArtworkCache.load(context, song)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        CoverArt(art, size)
+        Spacer(Modifier.height(size * 0.025f))
+        CoverReflection(art, size)
     }
 }
 
 private const val VISIBLE_ROWS = 6
 
 @Composable
-private fun MenuRowView(row: MenuRow, selected: Boolean, rowHeight: Dp) {
+private fun MenuRowView(
+    row: MenuRow,
+    selected: Boolean,
+    rowHeight: Dp,
+    compact: Boolean = false,
+) {
     val titleSize = (rowHeight.value * 0.40f).sp
     val subtitleSize = (rowHeight.value * 0.32f).sp
 
@@ -114,7 +292,7 @@ private fun MenuRowView(row: MenuRow, selected: Boolean, rowHeight: Dp) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = rowHeight * 0.45f),
+                .padding(horizontal = rowHeight * (if (compact) 0.28f else 0.45f)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (row.swatch != null) {
@@ -200,6 +378,11 @@ fun IpodNowPlayingScreen(modifier: Modifier = Modifier) {
     val durationMs = com.ipod.player.player.Player.durationMs
     val shuffled = com.ipod.player.player.Player.shuffled
     val isLoading = com.ipod.player.player.Player.isLoading
+    val repeatMode = com.ipod.player.player.Player.repeatMode
+    val queue = com.ipod.player.player.Player.queue
+    val queuePosition = song?.let { now ->
+        queue.indexOfFirst { it.id == now.id && it.videoId == now.videoId }
+    } ?: -1
 
     BoxWithConstraints(modifier) {
         val statusH = maxHeight * 0.155f
@@ -248,6 +431,13 @@ fun IpodNowPlayingScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (queuePosition >= 0 && queue.isNotEmpty()) {
+                                Text(
+                                    text = "${queuePosition + 1} of ${queue.size}",
+                                    color = IpodColors.ScreenDim.copy(alpha = 0.65f),
+                                    fontSize = (content.value * 0.044f).sp,
+                                )
+                            }
                             if (isLoading) {
                                 Spacer(Modifier.height(content * 0.015f))
                                 Text(
@@ -256,10 +446,16 @@ fun IpodNowPlayingScreen(modifier: Modifier = Modifier) {
                                     fontSize = (content.value * 0.045f).sp,
                                 )
                             }
-                            if (shuffled) {
+                            val modes = buildList {
+                                if (shuffled) add("Shuffle")
+                                if (repeatMode != com.ipod.player.player.RepeatMode.Off) {
+                                    add("Repeat ${repeatMode.label}")
+                                }
+                            }
+                            if (modes.isNotEmpty()) {
                                 Spacer(Modifier.height(content * 0.02f))
                                 Text(
-                                    text = "Shuffle",
+                                    text = modes.joinToString(" · "),
                                     color = IpodColors.ScreenDim.copy(alpha = 0.65f),
                                     fontSize = (content.value * 0.044f).sp,
                                 )

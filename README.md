@@ -20,15 +20,20 @@ and open it on your phone (allow installing from this source when prompted). And
 
 - **Working click wheel** — drag around the ring to scroll, tap MENU / ◀◀ / ▶▶ / ▶❙❙, center button to select
 - **Classic menus** — Music → Cover Flow · Songs · Artists · Albums, Shuffle Songs, Now Playing, Settings
-- **Cover Flow** — flip through album covers with the wheel, reflections and all
-- **Click-wheel sounds** — the little mechanical tick as you scroll and press (can be turned off)
+- **Cover Flow** — flip through album covers with reflections; choose the Original or Big layout
+- **Split-screen previews** — artwork, track details or a short explanation of the highlighted setting beside the menu
+- **Click-wheel sounds & vibration** — the mechanical tick as you scroll and press, with optional haptics
 - **Device colors & themes** — Silver, Black, Blue, Pink or Green body with a Light or Dark screen, remembered across launches
+- **Wheel that fits you** — Small / Medium / Large wheel and Low / Medium / High sensitivity
+- **Playback modes** — Shuffle, Repeat Off / All / One and a Sleep Timer (15–60 minutes or end of track)
 - **YouTube Music in the iPod** — search and stream tracks in-app with no account
 - **Your playlists** — optionally sign in with Google to play the playlists already in your YouTube Music library
 - **Plays your music** — reads songs from the device through MediaStore; no third-party libraries
-- **Now Playing screen** — album art, progress bar, elapsed / total time, shuffle indicator
+- **Now Playing screen** — album art, progress bar, elapsed / total time, queue position, shuffle / repeat indicators
 - **Volume by wheel** — turn the wheel on the Now Playing screen to change volume
 - **Background playback** — notification with previous / play-pause / next, pauses when headphones unplug
+- **Immersive mode** — hide Android's bars so the iPod fills the screen
+- **Built-in tutorial** — a short guide to the wheel and menus, available again from Settings
 - **Real battery indicator** in the status bar
 - **Exits like a device** — MENU and the Android back button walk back through menus
 
@@ -41,6 +46,32 @@ and open it on your phone (allow installing from this source when prompted). And
 | ◀◀ / ▶▶ (left / right) | Previous / next track |
 | ▶❙❙ (bottom) | Play / pause |
 | Drag the ring | Scroll lists; adjust volume on Now Playing |
+
+## Settings
+
+**Settings → Shuffle** applies to every queue you start; **Shuffle Songs** on
+the main menu always shuffles.
+
+**Repeat** can be Off, All or One. **Sleep Timer** stops playback after 15, 30,
+45 or 60 minutes, or at the end of the current song, even while the screen is
+off.
+
+**Cover Flow** switches between the Original angled row and a Big layout.
+**Split Screen** shows artwork, track details or help for the highlighted
+setting in a panel beside the menu.
+
+**Click Wheel Size** and **Wheel Sensitivity** adjust the wheel, and **Vibrate**
+adds haptics alongside the click sounds. **Immersive Mode** hides Android's
+status and navigation bars.
+
+**Show Tutorial** replays the four-step guide. **About** shows the version,
+source code and license, and **Reset Settings** returns the appearance and
+playback options to their defaults without touching your music or YouTube
+Music sign-in.
+
+<p align="center">
+  <img src="docs/screenshot-settings.png" width="320" alt="Settings with split-screen help" />
+</p>
 
 ## YouTube Music
 
@@ -105,9 +136,9 @@ playback attempts. **Share** hands that report to any messaging or email app, so
 a bug report needs no computer or `adb` cable. The log stays in memory only and
 is never uploaded by the app.
 
-A crash during launch is saved on the device. If the app starts again, the
-Settings row says **Last launch crashed** and the same Share button includes the
-stack trace.
+A crash during launch is saved on the device. If the app starts again without
+an update in between, the Settings row says **Last launch crashed** and the
+same Share button includes the stack trace.
 
 ## Build
 

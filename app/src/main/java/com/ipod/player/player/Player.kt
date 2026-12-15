@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +21,21 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 data class StreamError(val song: Song, val message: String)
+
+enum class RepeatMode(val label: String) {
+    Off("Off"),
+    All("All"),
+    One("One"),
+}
+
+enum class SleepTimerOption(val label: String, val minutes: Int) {
+    Off("Off", 0),
+    Min15("15 min", 15),
+    Min30("30 min", 30),
+    Min45("45 min", 45),
+    Min60("60 min", 60),
+    EndOfTrack("End of track", -1),
+}
 
 /**
  * Owns the single MediaPlayer and exposes playback state to Compose.
@@ -57,8 +73,14 @@ object Player {
         private set
     var shuffled by mutableStateOf(false)
         private set
+    var repeatMode by mutableStateOf(RepeatMode.Off)
+    var sleepTimer by mutableStateOf(SleepTimerOption.Off)
+        private set
+    var sleepRemainingMs by mutableStateOf(0L)
+        private set
 
     private var queueIndex = -1
+    private var sleepRunnable: Runnable? = null
     private var onStateChanged: (() -> Unit)? = null
     private var focusRequest: AudioFocusRequest? = null
 
@@ -161,9 +183,42 @@ object Player {
         }
     }
 
+    fun setSleepTimerOption(option: SleepTimerOption) {
+        cancelSleepTimer()
+        sleepTimer = option
+        sleepRemainingMs = 0
+        if (option.minutes <= 0) return
+
+        val total = option.minutes * 60_000L
+        val started = SystemClock.elapsedRealtime()
+        sleepRemainingMs = total
+        val runnable = object : Runnable {
+            override fun run() {
+                val left = total - (SystemClock.elapsedRealtime() - started)
+                sleepRemainingMs = left.coerceAtLeast(0L)
+                if (left <= 0L) {
+                    cancelSleepTimer()
+                    sleepTimer = SleepTimerOption.Off
+                    sleepRemainingMs = 0
+                    pause()
+                } else {
+                    handler.postDelayed(this, 500L)
+                }
+            }
+        }
+        sleepRunnable = runnable
+        handler.post(runnable)
+    }
+
+    private fun cancelSleepTimer() {
+        sleepRunnable?.let { handler.removeCallbacks(it) }
+        sleepRunnable = null
+    }
+
     fun release() {
         streamToken++
         stopTicker()
+        cancelSleepTimer()
         releasePlayer()
         abandonFocus()
         queue = emptyList()
@@ -175,6 +230,8 @@ object Player {
         positionMs = 0
         durationMs = 0
         shuffled = false
+        sleepTimer = SleepTimerOption.Off
+        sleepRemainingMs = 0
         notifyChanged()
     }
 
@@ -343,14 +400,49 @@ object Player {
         }
         mp.setOnCompletionListener {
             if (token != streamToken) return@setOnCompletionListener
-            if (queueIndex >= queue.size - 1) {
-                // End of the queue: stop instead of looping forever.
+            if (sleepTimer == SleepTimerOption.EndOfTrack) {
+                sleepTimer = SleepTimerOption.Off
                 isPlaying = false
                 positionMs = durationMs
                 stopTicker()
                 notifyChanged()
-            } else {
-                next()
+                return@setOnCompletionListener
+            }
+            when (repeatMode) {
+                RepeatMode.One -> {
+                    if (song.isRemote) {
+                        // Remote streams may not support seeking, so resolve a
+                        // fresh URL for the same track instead.
+                        startAt(queueIndex)
+                    } else {
+                        try {
+                            it.seekTo(0)
+                            it.start()
+                            isPlaying = true
+                            positionMs = 0
+                            startTicker()
+                            requestFocus()
+                        } catch (_: IllegalStateException) {
+                            isPlaying = false
+                            stopTicker()
+                        }
+                        notifyChanged()
+                    }
+                }
+
+                RepeatMode.All -> next()
+
+                RepeatMode.Off -> {
+                    if (queueIndex >= queue.size - 1) {
+                        // End of the queue: stop instead of looping forever.
+                        isPlaying = false
+                        positionMs = durationMs
+                        stopTicker()
+                        notifyChanged()
+                    } else {
+                        next()
+                    }
+                }
             }
         }
         mp.setOnErrorListener { _, what, extra ->

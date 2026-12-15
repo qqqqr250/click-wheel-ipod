@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -24,6 +25,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -41,8 +45,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.ipod.player.BuildConfig
 import com.ipod.player.YouTubeSignInActivity
 import com.ipod.player.data.Album
@@ -57,6 +65,8 @@ import com.ipod.player.data.YouTubeStore
 import com.ipod.player.data.YouTubeStreamClient
 import com.ipod.player.data.YouTubeTrack
 import com.ipod.player.player.Player
+import com.ipod.player.player.RepeatMode
+import com.ipod.player.player.SleepTimerOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,10 +83,34 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var deviceColor by remember { mutableStateOf(appearance.deviceColor) }
     var screenTheme by remember { mutableStateOf(appearance.screenTheme) }
     var clickSounds by remember { mutableStateOf(appearance.clickSounds) }
+    var shuffleEnabled by remember { mutableStateOf(appearance.shuffle) }
+    var repeatMode by remember { mutableStateOf(appearance.repeatMode) }
+    var hapticsEnabled by remember { mutableStateOf(appearance.haptics) }
+    var wheelSize by remember { mutableStateOf(appearance.wheelSize) }
+    var wheelSensitivity by remember { mutableStateOf(appearance.wheelSensitivity) }
+    var splitScreen by remember { mutableStateOf(appearance.splitScreen) }
+    var coverFlowStyle by remember { mutableStateOf(appearance.coverFlowStyle) }
+    var immersive by remember { mutableStateOf(appearance.immersive) }
+    var showTutorial by remember { mutableStateOf(!appearance.tutorialSeen) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
+    val view = LocalView.current
+    val activity = context as? Activity
     SideEffect {
         IpodColors.apply(deviceColor, screenTheme)
         WheelSound.enabled = clickSounds
+        Player.repeatMode = repeatMode
+        val window = activity?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (immersive) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
     }
 
     fun chooseDeviceColor(color: DeviceColor) {
@@ -96,6 +130,74 @@ fun IpodApp(autoplayVideoId: String? = null) {
     fun toggleClickSounds() {
         clickSounds = !clickSounds
         appearance.clickSounds = clickSounds
+    }
+
+    fun toggleShuffle() {
+        shuffleEnabled = !shuffleEnabled
+        appearance.shuffle = shuffleEnabled
+    }
+
+    fun chooseRepeat(mode: RepeatMode) {
+        repeatMode = mode
+        appearance.repeatMode = mode
+    }
+
+    fun chooseSleepTimer(option: SleepTimerOption) {
+        Player.setSleepTimerOption(option)
+    }
+
+    fun toggleHaptics() {
+        hapticsEnabled = !hapticsEnabled
+        appearance.haptics = hapticsEnabled
+    }
+
+    fun chooseWheelSize(size: WheelSize) {
+        wheelSize = size
+        appearance.wheelSize = size
+    }
+
+    fun chooseWheelSensitivity(sensitivity: WheelSensitivity) {
+        wheelSensitivity = sensitivity
+        appearance.wheelSensitivity = sensitivity
+    }
+
+    fun toggleSplitScreen() {
+        splitScreen = !splitScreen
+        appearance.splitScreen = splitScreen
+    }
+
+    fun chooseCoverFlowStyle(style: CoverFlowStyle) {
+        coverFlowStyle = style
+        appearance.coverFlowStyle = style
+    }
+
+    fun toggleImmersive() {
+        immersive = !immersive
+        appearance.immersive = immersive
+    }
+
+    fun finishTutorial() {
+        showTutorial = false
+        appearance.tutorialSeen = true
+    }
+
+    fun resetSettings() {
+        appearance.reset()
+        deviceColor = appearance.deviceColor
+        screenTheme = appearance.screenTheme
+        clickSounds = appearance.clickSounds
+        shuffleEnabled = appearance.shuffle
+        repeatMode = appearance.repeatMode
+        hapticsEnabled = appearance.haptics
+        wheelSize = appearance.wheelSize
+        wheelSensitivity = appearance.wheelSensitivity
+        splitScreen = appearance.splitScreen
+        coverFlowStyle = appearance.coverFlowStyle
+        immersive = appearance.immersive
+        showResetDialog = false
+        showTutorial = false
+        Player.setSleepTimerOption(SleepTimerOption.Off)
+        Toast.makeText(context, "Settings reset", Toast.LENGTH_SHORT).show()
     }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
@@ -164,7 +266,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
 
     fun playQueue(list: List<Song>, index: Int, shuffle: Boolean = false) {
         if (list.isEmpty()) return
-        Player.play(list, index, shuffle)
+        Player.play(list, index, shuffle || shuffleEnabled)
         if (nav.last().screen !is Screen.NowPlaying) {
             nav.add(NavEntry(Screen.NowPlaying))
         }
@@ -316,7 +418,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     ) {
         if (tracks.isEmpty()) return
         val songs = tracks.map { it.asSong(playlistId) }
-        Player.play(songs, startIndex.coerceIn(0, songs.lastIndex), shuffle = false)
+        Player.play(songs, startIndex.coerceIn(0, songs.lastIndex), shuffle = shuffleEnabled)
         if (nav.last().screen !is Screen.NowPlaying) {
             nav.add(NavEntry(Screen.NowPlaying))
         }
@@ -629,6 +731,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     } else {
         buildRows(
             screen = screen,
+            context = context,
             songs = songList,
             albums = albums,
             artists = artists,
@@ -637,6 +740,20 @@ fun IpodApp(autoplayVideoId: String? = null) {
             deviceColor = deviceColor,
             screenTheme = screenTheme,
             clickSounds = clickSounds,
+            shuffleEnabled = shuffleEnabled,
+            repeatMode = repeatMode,
+            sleepTimer = Player.sleepTimer,
+            sleepRemainingMs = if (screen == Screen.Settings) {
+                Player.sleepRemainingMs
+            } else {
+                0L
+            },
+            hapticsEnabled = hapticsEnabled,
+            wheelSize = wheelSize,
+            wheelSensitivity = wheelSensitivity,
+            splitScreen = splitScreen,
+            coverFlowStyle = coverFlowStyle,
+            immersive = immersive,
             open = ::open,
             playQueue = { list, index, shuffle -> playQueue(list, index, shuffle) },
             showDiagnostics = { showDiagnostics = true },
@@ -644,6 +761,17 @@ fun IpodApp(autoplayVideoId: String? = null) {
             chooseDeviceColor = ::chooseDeviceColor,
             toggleScreenTheme = ::toggleScreenTheme,
             toggleClickSounds = ::toggleClickSounds,
+            toggleShuffle = ::toggleShuffle,
+            chooseRepeat = ::chooseRepeat,
+            chooseSleepTimer = ::chooseSleepTimer,
+            toggleHaptics = ::toggleHaptics,
+            chooseWheelSize = ::chooseWheelSize,
+            chooseWheelSensitivity = ::chooseWheelSensitivity,
+            toggleSplitScreen = ::toggleSplitScreen,
+            chooseCoverFlowStyle = ::chooseCoverFlowStyle,
+            toggleImmersive = ::toggleImmersive,
+            showTutorial = { showTutorial = true },
+            resetSettings = { showResetDialog = true },
         )
     }
 
@@ -735,6 +863,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
                                 IpodCoverFlowScreen(
                                     albums = albums,
                                     selectedIndex = entry.index,
+                                    style = coverFlowStyle,
                                     modifier = Modifier.fillMaxSize(),
                                 )
 
@@ -743,13 +872,16 @@ fun IpodApp(autoplayVideoId: String? = null) {
                                 rows = rows,
                                 selectedIndex = entry.index,
                                 startIndex = entry.start,
+                                splitScreen = splitScreen,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
                     },
-                    wheelContent = { wheelSize ->
+                    wheelContent = { baseWheelSize ->
                         ClickWheel(
-                            size = wheelSize,
+                            size = baseWheelSize * wheelSize.scale,
+                            hapticsEnabled = hapticsEnabled,
+                            tickDegrees = wheelSensitivity.tickDegrees,
                             onTurn = onTurn,
                             onScroll = onScroll,
                             onMenu = onMenu,
@@ -787,6 +919,37 @@ fun IpodApp(autoplayVideoId: String? = null) {
             onSearch = ::searchYouTube,
             onOpenExternal = ::openYouTubeSongExternally,
         )
+
+        if (showTutorial) {
+            TutorialOverlay(onDone = ::finishTutorial)
+        }
+
+        if (showResetDialog) {
+            AlertDialog(
+                onDismissRequest = { showResetDialog = false },
+                title = { Text("Reset settings?") },
+                text = {
+                    Text(
+                        "Device colour, screen theme, wheel options and playback " +
+                            "settings return to their defaults. Your music and " +
+                            "YouTube Music sign-in are not affected."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = ::resetSettings) {
+                        Text("Reset", color = IpodColors.SelectBottom)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showResetDialog = false }) {
+                        Text("Cancel", color = IpodColors.ScreenDim)
+                    }
+                },
+                containerColor = IpodColors.ScreenBg,
+                titleContentColor = IpodColors.ScreenText,
+                textContentColor = IpodColors.ScreenDim,
+            )
+        }
     }
 }
 
@@ -863,6 +1026,7 @@ private fun IpodBody(
 
 private fun buildRows(
     screen: Screen,
+    context: Context,
     songs: List<Song>,
     albums: List<Album>,
     artists: List<String>,
@@ -871,6 +1035,16 @@ private fun buildRows(
     deviceColor: DeviceColor,
     screenTheme: ScreenTheme,
     clickSounds: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: RepeatMode,
+    sleepTimer: SleepTimerOption,
+    sleepRemainingMs: Long,
+    hapticsEnabled: Boolean,
+    wheelSize: WheelSize,
+    wheelSensitivity: WheelSensitivity,
+    splitScreen: Boolean,
+    coverFlowStyle: CoverFlowStyle,
+    immersive: Boolean,
     open: (Screen) -> Unit,
     playQueue: (List<Song>, Int, Boolean) -> Unit,
     showDiagnostics: () -> Unit,
@@ -878,6 +1052,17 @@ private fun buildRows(
     chooseDeviceColor: (DeviceColor) -> Unit,
     toggleScreenTheme: () -> Unit,
     toggleClickSounds: () -> Unit,
+    toggleShuffle: () -> Unit,
+    chooseRepeat: (RepeatMode) -> Unit,
+    chooseSleepTimer: (SleepTimerOption) -> Unit,
+    toggleHaptics: () -> Unit,
+    chooseWheelSize: (WheelSize) -> Unit,
+    chooseWheelSensitivity: (WheelSensitivity) -> Unit,
+    toggleSplitScreen: () -> Unit,
+    chooseCoverFlowStyle: (CoverFlowStyle) -> Unit,
+    toggleImmersive: () -> Unit,
+    showTutorial: () -> Unit,
+    resetSettings: () -> Unit,
 ): List<MenuRow> = when (screen) {
     Screen.Home -> buildList {
         add(MenuRow("Music", chevron = true, onClick = { open(Screen.Music) }))
@@ -897,7 +1082,15 @@ private fun buildRows(
             add(MenuRow("Shuffle Songs", onClick = { playQueue(songs, 0, true) }))
         }
         if (currentSong != null) {
-            add(MenuRow("Now Playing", chevron = true, onClick = { open(Screen.NowPlaying) }))
+            add(
+                MenuRow(
+                    "Now Playing",
+                    subtitle = currentSong.title,
+                    chevron = true,
+                    art = currentSong,
+                    onClick = { open(Screen.NowPlaying) },
+                )
+            )
         }
         add(MenuRow("Settings", chevron = true, onClick = { open(Screen.Settings) }))
     }
@@ -921,7 +1114,12 @@ private fun buildRows(
     Screen.Songs ->
         if (songs.isEmpty()) listOf(MenuRow("No songs found"))
         else songs.mapIndexed { i, song ->
-            MenuRow(song.title, subtitle = song.artist, onClick = { playQueue(songs, i, false) })
+            MenuRow(
+                song.title,
+                subtitle = song.artist,
+                art = song,
+                onClick = { playQueue(songs, i, false) },
+            )
         }
 
     Screen.Albums ->
@@ -931,6 +1129,7 @@ private fun buildRows(
                 album.title,
                 subtitle = album.artist,
                 chevron = true,
+                art = album.songs.firstOrNull(),
                 onClick = { open(Screen.AlbumSongs(album)) },
             )
         }
@@ -938,7 +1137,12 @@ private fun buildRows(
     is Screen.AlbumSongs ->
         if (screen.album.songs.isEmpty()) listOf(MenuRow("No songs found"))
         else screen.album.songs.mapIndexed { i, song ->
-            MenuRow(song.title, onClick = { playQueue(screen.album.songs, i, false) })
+            MenuRow(
+                song.title,
+                subtitle = song.artist,
+                art = song,
+                onClick = { playQueue(screen.album.songs, i, false) },
+            )
         }
 
     Screen.Artists ->
@@ -948,6 +1152,7 @@ private fun buildRows(
                 artist,
                 subtitle = countLabel(songs.count { it.artist == artist }),
                 chevron = true,
+                art = songs.firstOrNull { it.artist == artist },
                 onClick = { open(Screen.ArtistSongs(artist)) },
             )
         }
@@ -956,7 +1161,12 @@ private fun buildRows(
         val list = songs.filter { it.artist == screen.artist }
         if (list.isEmpty()) listOf(MenuRow("No songs found"))
         else list.mapIndexed { i, song ->
-            MenuRow(song.title, subtitle = song.album, onClick = { playQueue(list, i, false) })
+            MenuRow(
+                song.title,
+                subtitle = song.album,
+                art = song,
+                onClick = { playQueue(list, i, false) },
+            )
         }
     }
 
@@ -1160,10 +1370,56 @@ private fun buildRows(
     Screen.Settings -> buildList {
         add(
             MenuRow(
+                title = "Shuffle",
+                subtitle = if (shuffleEnabled) "Songs" else "Off",
+                check = shuffleEnabled,
+                help = "Shuffles the queue whenever you start music. " +
+                    "Shuffle Songs on the main menu always shuffles.",
+                onClick = toggleShuffle,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Repeat",
+                subtitle = repeatMode.label,
+                chevron = true,
+                help = "Repeat All keeps the queue going after the last track. " +
+                    "Repeat One plays the current song again.",
+                onClick = { open(Screen.RepeatScreen) },
+            )
+        )
+        add(
+            MenuRow(
+                title = "Sleep Timer",
+                subtitle = when {
+                    sleepTimer == SleepTimerOption.Off -> "Off"
+                    sleepTimer == SleepTimerOption.EndOfTrack -> "End of track"
+                    else -> "${sleepTimer.label} · ${sleepCountdown(sleepRemainingMs)}"
+                },
+                chevron = true,
+                help = "Stops playback after a set time, or when the current " +
+                    "song ends. The countdown keeps running in the background.",
+                onClick = { open(Screen.SleepTimerScreen) },
+            )
+        )
+        add(
+            MenuRow(
+                title = "Cover Flow",
+                subtitle = coverFlowStyle.label,
+                chevron = true,
+                help = "Original shows the classic angled row. Big fills more " +
+                    "of the screen with the current cover.",
+                onClick = { open(Screen.CoverFlowStyleScreen) },
+            )
+        )
+        add(
+            MenuRow(
                 title = "Device Color",
                 subtitle = deviceColor.label,
                 chevron = true,
                 swatch = deviceColor.swatch,
+                help = "Changes the colour of the iPod body. The wheel and " +
+                    "trim follow the same finish.",
                 onClick = { open(Screen.DeviceColors) },
             )
         )
@@ -1171,14 +1427,72 @@ private fun buildRows(
             MenuRow(
                 title = "Screen Theme",
                 subtitle = screenTheme.label,
+                help = "Switches the screen between the classic light look and " +
+                    "a dim dark theme.",
                 onClick = toggleScreenTheme,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Click Wheel Size",
+                subtitle = wheelSize.label,
+                chevron = true,
+                help = "Makes the wheel smaller or larger. Large is easier to " +
+                    "reach; Small leaves more room around the body.",
+                onClick = { open(Screen.WheelSizeScreen) },
+            )
+        )
+        add(
+            MenuRow(
+                title = "Wheel Sensitivity",
+                subtitle = wheelSensitivity.label,
+                chevron = true,
+                help = "How far the wheel must turn to move one row. High " +
+                    "scrolls faster with a shorter turn.",
+                onClick = { open(Screen.WheelSensitivityScreen) },
             )
         )
         add(
             MenuRow(
                 title = "Click Wheel Sounds",
                 subtitle = if (clickSounds) "On" else "Off",
+                help = "Plays the little mechanical tick as you turn the wheel " +
+                    "and press its buttons.",
                 onClick = toggleClickSounds,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Vibrate",
+                subtitle = if (hapticsEnabled) "On" else "Off",
+                help = "Gives a short vibration as you scroll and press the wheel.",
+                onClick = toggleHaptics,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Split Screen",
+                subtitle = if (splitScreen) "On" else "Off",
+                help = "Shows artwork, or a description of the highlighted " +
+                    "setting, in a panel beside the menu.",
+                onClick = toggleSplitScreen,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Immersive Mode",
+                subtitle = if (immersive) "On" else "Off",
+                help = "Hides the Android status and navigation bars so the " +
+                    "iPod fills the screen. Swipe to bring them back.",
+                onClick = toggleImmersive,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Show Tutorial",
+                chevron = true,
+                help = "A short guide to the wheel, menus and Now Playing screen.",
+                onClick = showTutorial,
             )
         )
         add(MenuRow("Songs", subtitle = songs.size.toString()))
@@ -1196,7 +1510,6 @@ private fun buildRows(
                 onClick = { open(Screen.YouTube) },
             )
         )
-        add(MenuRow("Playback", subtitle = "Background audio"))
         add(
             MenuRow(
                 title = "Playback Diagnostics",
@@ -1209,7 +1522,21 @@ private fun buildRows(
                 onClick = showDiagnostics,
             )
         )
-        add(MenuRow(title = "Version", subtitle = BuildConfig.VERSION_NAME))
+        add(
+            MenuRow(
+                title = "About",
+                subtitle = "Version ${BuildConfig.VERSION_NAME}",
+                chevron = true,
+                onClick = { open(Screen.About) },
+            )
+        )
+        add(
+            MenuRow(
+                title = "Reset Settings",
+                chevron = true,
+                onClick = resetSettings,
+            )
+        )
     }
 
     Screen.DeviceColors -> DeviceColor.entries.map { color ->
@@ -1222,13 +1549,126 @@ private fun buildRows(
         )
     }
 
+    Screen.RepeatScreen -> RepeatMode.entries.map { mode ->
+        MenuRow(
+            title = mode.label,
+            subtitle = if (mode == repeatMode) "Selected" else null,
+            check = mode == repeatMode,
+            help = when (mode) {
+                RepeatMode.Off -> "Stop at the end of the queue."
+                RepeatMode.All -> "Start the queue again after the last song."
+                RepeatMode.One -> "Play the current song over and over."
+            },
+            onClick = { chooseRepeat(mode) },
+        )
+    }
+
+    Screen.SleepTimerScreen -> SleepTimerOption.entries.map { option ->
+        MenuRow(
+            title = option.label,
+            subtitle = if (option == sleepTimer) "Selected" else null,
+            check = option == sleepTimer,
+            help = when (option) {
+                SleepTimerOption.Off -> "No sleep timer. Playback continues normally."
+                SleepTimerOption.EndOfTrack -> "Pause when the current song finishes."
+                else -> "Pause playback automatically after ${option.label}."
+            },
+            onClick = { chooseSleepTimer(option) },
+        )
+    }
+
+    Screen.WheelSizeScreen -> WheelSize.entries.map { size ->
+        MenuRow(
+            title = size.label,
+            subtitle = if (size == wheelSize) "Selected" else null,
+            check = size == wheelSize,
+            help = when (size) {
+                WheelSize.Small -> "A compact wheel with more body around it."
+                WheelSize.Medium -> "The standard iPod wheel."
+                WheelSize.Large -> "A larger wheel that is easier to reach."
+            },
+            onClick = { chooseWheelSize(size) },
+        )
+    }
+
+    Screen.WheelSensitivityScreen -> WheelSensitivity.entries.map { level ->
+        MenuRow(
+            title = level.label,
+            subtitle = if (level == wheelSensitivity) "Selected" else null,
+            check = level == wheelSensitivity,
+            help = when (level) {
+                WheelSensitivity.Low -> "Needs a longer turn for each row."
+                WheelSensitivity.Medium -> "The standard iPod feel."
+                WheelSensitivity.High -> "A short turn moves quickly through lists."
+            },
+            onClick = { chooseWheelSensitivity(level) },
+        )
+    }
+
+    Screen.CoverFlowStyleScreen -> CoverFlowStyle.entries.map { style ->
+        MenuRow(
+            title = style.label,
+            subtitle = if (style == coverFlowStyle) "Selected" else null,
+            check = style == coverFlowStyle,
+            help = when (style) {
+                CoverFlowStyle.Original -> "The classic row of angled covers."
+                CoverFlowStyle.Big -> "A larger cover with fewer neighbours."
+            },
+            onClick = { chooseCoverFlowStyle(style) },
+        )
+    }
+
+    Screen.About -> buildList {
+        add(MenuRow("iPod for Android", subtitle = "Version ${BuildConfig.VERSION_NAME}"))
+        add(
+            MenuRow(
+                "Source Code",
+                subtitle = "github.com/qqqqr250/click-wheel-ipod",
+                chevron = true,
+                onClick = {
+                    openUrl(context, "https://github.com/qqqqr250/click-wheel-ipod")
+                },
+            )
+        )
+        add(
+            MenuRow(
+                "License",
+                subtitle = "MIT",
+                chevron = true,
+                onClick = {
+                    openUrl(
+                        context,
+                        "https://github.com/qqqqr250/click-wheel-ipod/blob/main/LICENSE",
+                    )
+                },
+            )
+        )
+        add(MenuRow("Built with", subtitle = "Kotlin and Jetpack Compose"))
+        add(MenuRow("Music", subtitle = "Device library and YouTube Music"))
+        add(MenuRow("Disclaimer", subtitle = "Not affiliated with Apple"))
+    }
+
     Screen.NowPlaying -> emptyList()
+}
+
+private fun openUrl(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+    }
 }
 
 private fun countLabel(count: Int): String = when (count) {
     0 -> "None"
     1 -> "1 item"
     else -> "$count items"
+}
+
+private fun sleepCountdown(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return String.format(java.util.Locale.US, "%d:%02d", total / 60, total % 60)
 }
 
 private fun adjustVolume(context: Context, direction: Int) {

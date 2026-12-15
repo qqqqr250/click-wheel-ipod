@@ -5,6 +5,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.ipod.player.player.RepeatMode
+
+enum class WheelSize(val label: String, val scale: Float) {
+    Small("Small", 0.86f),
+    Medium("Medium", 1f),
+    Large("Large", 1.07f),
+}
+
+enum class WheelSensitivity(val label: String, val tickDegrees: Float) {
+    Low("Low", 27f),
+    Medium("Medium", 20f),
+    High("High", 14f),
+}
+
+enum class CoverFlowStyle(val label: String) {
+    Original("Original"),
+    Big("Big"),
+}
 
 enum class DeviceColor(val label: String, val swatch: Color) {
     Silver("Silver", Color(0xFFD9DADF)),
@@ -26,6 +44,15 @@ class AppearanceStore(context: Context) {
         const val KEY_DEVICE = "device_color"
         const val KEY_SCREEN = "screen_theme"
         const val KEY_CLICK = "click_sounds"
+        const val KEY_SHUFFLE = "shuffle"
+        const val KEY_REPEAT = "repeat"
+        const val KEY_HAPTICS = "haptics"
+        const val KEY_WHEEL_SIZE = "wheel_size"
+        const val KEY_WHEEL_SENSITIVITY = "wheel_sensitivity"
+        const val KEY_SPLIT_SCREEN = "split_screen"
+        const val KEY_COVER_FLOW = "cover_flow"
+        const val KEY_IMMERSIVE = "immersive"
+        const val KEY_TUTORIAL_SEEN = "tutorial_seen"
     }
 
     private val prefs = context.applicationContext
@@ -52,6 +79,85 @@ class AppearanceStore(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_CLICK, value).apply()
         }
+
+    var shuffle: Boolean
+        get() = prefs.getBoolean(KEY_SHUFFLE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHUFFLE, value).apply()
+        }
+
+    var repeatMode: RepeatMode
+        get() = RepeatMode.entries.firstOrNull {
+            it.name == prefs.getString(KEY_REPEAT, null)
+        } ?: RepeatMode.Off
+        set(value) {
+            prefs.edit().putString(KEY_REPEAT, value.name).apply()
+        }
+
+    var haptics: Boolean
+        get() = prefs.getBoolean(KEY_HAPTICS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_HAPTICS, value).apply()
+        }
+
+    var wheelSize: WheelSize
+        get() = WheelSize.entries.firstOrNull {
+            it.name == prefs.getString(KEY_WHEEL_SIZE, null)
+        } ?: WheelSize.Medium
+        set(value) {
+            prefs.edit().putString(KEY_WHEEL_SIZE, value.name).apply()
+        }
+
+    var wheelSensitivity: WheelSensitivity
+        get() = WheelSensitivity.entries.firstOrNull {
+            it.name == prefs.getString(KEY_WHEEL_SENSITIVITY, null)
+        } ?: WheelSensitivity.Medium
+        set(value) {
+            prefs.edit().putString(KEY_WHEEL_SENSITIVITY, value.name).apply()
+        }
+
+    var splitScreen: Boolean
+        get() = prefs.getBoolean(KEY_SPLIT_SCREEN, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SPLIT_SCREEN, value).apply()
+        }
+
+    var coverFlowStyle: CoverFlowStyle
+        get() = CoverFlowStyle.entries.firstOrNull {
+            it.name == prefs.getString(KEY_COVER_FLOW, null)
+        } ?: CoverFlowStyle.Original
+        set(value) {
+            prefs.edit().putString(KEY_COVER_FLOW, value.name).apply()
+        }
+
+    var immersive: Boolean
+        get() = prefs.getBoolean(KEY_IMMERSIVE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_IMMERSIVE, value).apply()
+        }
+
+    var tutorialSeen: Boolean
+        get() = prefs.getBoolean(KEY_TUTORIAL_SEEN, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TUTORIAL_SEEN, value).apply()
+        }
+
+    fun reset() {
+        prefs.edit()
+            .remove(KEY_DEVICE)
+            .remove(KEY_SCREEN)
+            .remove(KEY_CLICK)
+            .remove(KEY_SHUFFLE)
+            .remove(KEY_REPEAT)
+            .remove(KEY_HAPTICS)
+            .remove(KEY_WHEEL_SIZE)
+            .remove(KEY_WHEEL_SENSITIVITY)
+            .remove(KEY_SPLIT_SCREEN)
+            .remove(KEY_COVER_FLOW)
+            .remove(KEY_IMMERSIVE)
+            .remove(KEY_TUTORIAL_SEEN)
+            .apply()
+    }
 }
 
 data class IpodPalette(

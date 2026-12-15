@@ -62,6 +62,8 @@ fun ClickWheel(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onPlayPause: () -> Unit,
+    hapticsEnabled: Boolean = true,
+    tickDegrees: Float = 20f,
     modifier: Modifier = Modifier,
 ) {
     var pressed by remember { mutableStateOf(Zone.None) }
@@ -95,6 +97,8 @@ fun ClickWheel(
                     wheelGestures(
                         actions = actions,
                         haptics = haptics,
+                        hapticsEnabled = hapticsEnabled,
+                        tickDegrees = tickDegrees,
                         onPressedChange = { pressed = it },
                     )
                 }
@@ -105,6 +109,8 @@ fun ClickWheel(
 private suspend fun PointerInputScope.wheelGestures(
     actions: androidx.compose.runtime.State<WheelActions>,
     haptics: HapticFeedback,
+    hapticsEnabled: Boolean,
+    tickDegrees: Float,
     onPressedChange: (Zone) -> Unit,
 ) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
@@ -115,7 +121,7 @@ private suspend fun PointerInputScope.wheelGestures(
     val radius = min(w, h) / 2f
     val centerRadius = radius * 0.355f
     val slop = 10f * density
-    val tick = 20f
+    val tick = tickDegrees
 
     val downDx = down.position.x - cx
     val downDy = down.position.y - cy
@@ -160,7 +166,9 @@ private suspend fun PointerInputScope.wheelGestures(
                 if (steps != 0) {
                     actions.value.onScroll(steps)
                     accumulated -= steps * tick
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (hapticsEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     repeat(abs(steps).coerceAtMost(4)) { WheelSound.play() }
                 }
             }
@@ -174,6 +182,9 @@ private suspend fun PointerInputScope.wheelGestures(
     }
 
     if (totalMove < slop) {
+        if (hapticsEnabled && zone != Zone.None) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
         when (zone) {
             Zone.Center -> {
                 WheelSound.play()
