@@ -15,6 +15,7 @@ A classic click-wheel iPod music player for Android — built with Kotlin and Je
 
 Download the signed APK from the [latest release](https://github.com/qqqqr250/click-wheel-ipod/releases/latest)
 and open it on your phone (allow installing from this source when prompted). Android 8.0+ required.
+After that, new versions can be installed from **Settings → Software Update**.
 
 ## Features
 
@@ -34,6 +35,7 @@ and open it on your phone (allow installing from this source when prompted). And
 - **Background playback** — notification with previous / play-pause / next, pauses when headphones unplug
 - **Immersive mode** — hide Android's bars so the iPod fills the screen
 - **Built-in tutorial** — a short guide to the wheel and menus, available again from Settings
+- **In-app updates** — check GitHub, download the signed APK and install it in place without losing settings, playlists or Google sign-in
 - **Real battery indicator** in the status bar
 - **Exits like a device** — MENU and the Android back button walk back through menus
 
@@ -68,6 +70,10 @@ status and navigation bars.
 source code and license, and **Reset Settings** returns the appearance and
 playback options to their defaults without touching your music or YouTube
 Music sign-in.
+
+**Software Update** checks GitHub for a newer signed release, shows its notes,
+downloads it and opens Android's installer. It installs over the existing app,
+so settings, imported playlists and the Google session are kept.
 
 <p align="center">
   <img src="docs/screenshot-settings.png" width="320" alt="Settings with split-screen help" />
@@ -143,6 +149,23 @@ is never uploaded by the app.
 A crash during launch is saved on the device. If the app starts again without
 an update in between, the Settings row says **Last launch crashed** and the
 same Share button includes the stack trace.
+
+## Updates
+
+Open **Settings → Software Update**, or the Software Update row that appears on
+the home menu when a newer release is found. The app checks the latest GitHub
+release, shows its notes, downloads `ipod-<version>.apk` and hands it to
+Android's installer. Before installing, the APK is checked: it must be the same
+app, a newer versionCode, and signed with the same key as the installed build.
+
+Because this is an in-place update — same package, same signing key — Android
+keeps all app data: settings, imported playlists and the Google session. The app
+also flushes its cookie jar and preferences before opening the installer, and
+removes the downloaded APK from the cache after the update or on the next
+launch.
+
+Android may ask you to allow **install unknown apps** for the iPod the first
+time; the app offers to open that setting and continues when you come back.
 
 ## Build
 

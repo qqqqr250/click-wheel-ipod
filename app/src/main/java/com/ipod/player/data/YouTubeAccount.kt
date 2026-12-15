@@ -82,6 +82,22 @@ object YouTubeAccount {
     }
 
     /**
+     * Makes the saved session durable right before handing over to Android's
+     * installer. An in-place update keeps all app data, but the process is
+     * killed during install, so sync the cookies from the WebView, flush its
+     * cookie jar and commit our own prefs now.
+     */
+    fun flushForUpdate(context: Context) {
+        runCatching {
+            refreshFromWebView(context)
+            CookieManager.getInstance().flush()
+        }
+        runCatching {
+            prefs(context).edit().commit()
+        }
+    }
+
+    /**
      * Collects the cookies Google set in the sign-in page. HttpOnly cookies
      * such as the session ids are included, and distinct cookie names are kept
      * once so the request header stays small.

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.ipod.player.data.Album
 import com.ipod.player.data.Song
+import com.ipod.player.data.UpdateState
 import com.ipod.player.data.YouTubePlaylist
 import com.ipod.player.data.YouTubeTrack
 
@@ -26,6 +27,7 @@ sealed interface Screen {
     data object WheelSensitivityScreen : Screen
     data object CoverFlowStyleScreen : Screen
     data object About : Screen
+    data object Update : Screen
     data object YouTube : Screen
     data object YouTubePlaylists : Screen
     data class YouTubePlaylistTracks(val playlistId: String, val title: String) : Screen
@@ -62,6 +64,14 @@ class YouTubeActions(
     val accountTracks: (String) -> List<YouTubeTrack>,
 )
 
+class UpdateActions(
+    val state: UpdateState,
+    val onCheck: () -> Unit,
+    val onDownload: () -> Unit,
+    val onInstall: () -> Unit,
+    val onOpenGitHub: () -> Unit,
+)
+
 class NavEntry(val screen: Screen) {
     var index by mutableIntStateOf(0)
     var start by mutableIntStateOf(0)
@@ -96,6 +106,7 @@ fun titleFor(screen: Screen): String = when (screen) {
     Screen.WheelSensitivityScreen -> "Wheel Sensitivity"
     Screen.CoverFlowStyleScreen -> "Cover Flow"
     Screen.About -> "About"
+    Screen.Update -> "Software Update"
     Screen.YouTube -> "YouTube Music"
     Screen.YouTubePlaylists -> "Playlists"
     is Screen.YouTubePlaylistTracks -> screen.title

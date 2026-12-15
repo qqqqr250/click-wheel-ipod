@@ -29,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -51,12 +52,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ipod.player.BuildConfig
 import com.ipod.player.YouTubeSignInActivity
 import com.ipod.player.data.Album
+import com.ipod.player.data.AppUpdate
 import com.ipod.player.data.Diag
 import com.ipod.player.data.MusicLibrary
 import com.ipod.player.data.Song
+import com.ipod.player.data.UpdateRelease
+import com.ipod.player.data.UpdateState
 import com.ipod.player.data.YouTubeAccount
 import com.ipod.player.data.YouTubeException
 import com.ipod.player.data.YouTubeMusicApi
@@ -71,6 +78,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.min
 
 private const val VISIBLE_ROWS = 6
@@ -290,6 +298,11 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var accountTracks by remember {
         mutableStateOf<Map<String, List<YouTubeTrack>>>(emptyMap())
     }
+    var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var updateDialog by remember { mutableStateOf<UpdateDialog?>(null) }
+    var updateBusy by remember { mutableStateOf<String?>(null) }
+    var updateBusyDetail by remember { mutableStateOf("From GitHub") }
+    var waitingForInstallPermission by remember { mutableStateOf(false) }
 
     fun showYouTubeError(error: Exception) {
         youtubeDialog = YouTubeDialog.Error(
@@ -619,6 +632,172 @@ fun IpodApp(autoplayVideoId: String? = null) {
         Player.clearStreamError()
     }
 
+    // In-app updates --------------------------------------------------------------
+
+    fun updateErrorMessage(error: Exception): String =
+        error.message?.takeIf { it.isNotBlank() }
+            ?: "Couldn't check for updates. Try again."
+
+    fun checkForUpdate(announce: Boolean) {
+        if (updateState is UpdateState.Checking || updateState is UpdateState.Downloading) return
+        val previous = updateState
+        updateState = UpdateState.Checking
+        if (announce) {
+            updateBusyDetail = "Checking GitHub"
+            updateBusy = "Checking for updates…"
+        }
+        coroutineScope.launch {
+            try {
+                val result = AppUpdate.check()
+                val ready = previous as? UpdateState.Ready
+                val available = result as? UpdateState.Available
+                updateState = if (ready != null && available != null &&
+                    ready.release.version == available.release.version &&
+                    ready.file.exists()
+                ) {
+                    ready
+                } else {
+                    result
+                }
+                Diag.i("Update", "check: $result")
+                if (announce) {
+                    updateBusy = null
+                    if (result is UpdateState.UpToDate) {
+                        updateDialog = UpdateDialog.Message(
+                            "You're Up to Date",
+                            "iPod ${BuildConfig.VERSION_NAME} is the latest version.",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                if (announce) updateBusy = null
+                throw e
+            } catch (e: Exception) {
+                Diag.w("Update", "check failed", e)
+                if (announce) updateBusy = null
+                val message = updateErrorMessage(e)
+                updateState = if (announce) UpdateState.Failed(message) else UpdateState.Idle
+                if (announce) {
+                    updateDialog = UpdateDialog.Message("Update Check Failed", message)
+                }
+            }
+        }
+    }
+
+    fun launchInstaller(file: File, release: UpdateRelease) {
+        if (!file.exists()) {
+            updateState = UpdateState.Available(release)
+            updateDialog = UpdateDialog.Message(
+                "Update File Missing",
+                "The downloaded update is no longer on the device. Download it again.",
+            )
+            return
+        }
+        updateDialog = null
+        try {
+            // Installing over the same package keeps app data intact. Flush
+            // the cookie jar and prefs first so nothing pending is lost when
+            // Android replaces the process during the update.
+            YouTubeAccount.flushForUpdate(context)
+            Diag.i("Update", "opening installer for ${release.version}")
+            context.startActivity(AppUpdate.installerIntent(context, file))
+            updateState = UpdateState.Ready(release, file)
+        } catch (e: Exception) {
+            Diag.w("Update", "installer failed", e)
+            updateDialog = UpdateDialog.Message(
+                "Can't Open Installer",
+                "The update was downloaded, but Android's installer could not " +
+                    "be opened. You can install it manually from GitHub.",
+            )
+        }
+    }
+
+    fun requestInstall(file: File, release: UpdateRelease) {
+        if (!AppUpdate.canInstall(context)) {
+            waitingForInstallPermission = true
+            updateDialog = UpdateDialog.Permission
+            return
+        }
+        launchInstaller(file, release)
+    }
+
+    fun downloadUpdate() {
+        val release = (updateState as? UpdateState.Available)?.release ?: return
+        updateDialog = null
+        updateState = UpdateState.Downloading(release, 0)
+        updateBusyDetail = "Saving to this device"
+        updateBusy = "Downloading update… 0%"
+        coroutineScope.launch {
+            try {
+                val file = AppUpdate.download(context, release) { percent ->
+                    withContext(Dispatchers.Main) {
+                        updateState = UpdateState.Downloading(release, percent)
+                        updateBusy = "Downloading update… $percent%"
+                    }
+                }
+                updateBusy = null
+                updateState = UpdateState.Ready(release, file)
+                Diag.i("Update", "downloaded ${file.name} (${file.length()} bytes)")
+                requestInstall(file, release)
+            } catch (e: CancellationException) {
+                updateBusy = null
+                throw e
+            } catch (e: Exception) {
+                updateBusy = null
+                val message = updateErrorMessage(e)
+                updateState = UpdateState.Failed(message)
+                updateDialog = UpdateDialog.Message("Update Failed", message)
+            }
+        }
+    }
+
+    fun installReadyUpdate() {
+        val ready = updateState as? UpdateState.Ready ?: return
+        requestInstall(ready.file, ready.release)
+    }
+
+    fun openInstallSettings() {
+        waitingForInstallPermission = true
+        updateDialog = null
+        AppUpdate.openInstallPermissionSettings(context)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && waitingForInstallPermission) {
+                waitingForInstallPermission = false
+                if (AppUpdate.canInstall(context)) installReadyUpdate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        AppUpdate.clearDownloads(context)
+        checkForUpdate(announce = false)
+    }
+
+    val update = UpdateActions(
+        state = updateState,
+        onCheck = { checkForUpdate(announce = true) },
+        onDownload = {
+            val available = updateState as? UpdateState.Available
+            if (available != null) updateDialog = UpdateDialog.Confirm(available.release)
+        },
+        onInstall = ::installReadyUpdate,
+        onOpenGitHub = {
+            val page = when (val state = updateState) {
+                is UpdateState.Available -> state.release.pageUrl
+                is UpdateState.Downloading -> state.release.pageUrl
+                is UpdateState.Ready -> state.release.pageUrl
+                else -> "https://github.com/qqqqr250/click-wheel-ipod/releases"
+            }
+            openUrl(context, page)
+        },
+    )
+
     val youtube = YouTubeActions(
         playlists = youtubePlaylists,
         searchResults = youtubeSearchResults,
@@ -790,6 +969,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             artists = artists,
             currentSong = currentSong,
             youtube = youtube,
+            update = update,
             deviceColor = deviceColor,
             screenTheme = screenTheme,
             clickSounds = clickSounds,
@@ -973,6 +1153,20 @@ fun IpodApp(autoplayVideoId: String? = null) {
             onOpenExternal = ::openYouTubeSongExternally,
         )
 
+        updateBusy?.let { message ->
+            UpdateProgressDialog(message = message, detail = updateBusyDetail)
+        }
+
+        UpdateDialogHost(
+            dialog = updateDialog,
+            onDismiss = {
+                waitingForInstallPermission = false
+                updateDialog = null
+            },
+            onConfirmDownload = ::downloadUpdate,
+            onOpenSettings = ::openInstallSettings,
+        )
+
         if (showTutorial) {
             TutorialOverlay(onDone = ::finishTutorial)
         }
@@ -1085,6 +1279,7 @@ private fun buildRows(
     artists: List<String>,
     currentSong: Song?,
     youtube: YouTubeActions,
+    update: UpdateActions,
     deviceColor: DeviceColor,
     screenTheme: ScreenTheme,
     clickSounds: Boolean,
@@ -1147,6 +1342,19 @@ private fun buildRows(
             )
         }
         add(MenuRow("Settings", chevron = true, onClick = { open(Screen.Settings) }))
+        if (update.state is UpdateState.Available ||
+            update.state is UpdateState.Downloading ||
+            update.state is UpdateState.Ready
+        ) {
+            add(
+                MenuRow(
+                    title = "Software Update",
+                    subtitle = updateSubtitle(update.state),
+                    chevron = true,
+                    onClick = { open(Screen.Update) },
+                )
+            )
+        }
     }
 
     Screen.Music -> buildList {
@@ -1596,6 +1804,16 @@ private fun buildRows(
         )
         add(
             MenuRow(
+                title = "Software Update",
+                subtitle = updateSubtitle(update.state),
+                chevron = true,
+                help = "Checks GitHub for a newer version and installs it in " +
+                    "place. Settings, playlists and Google sign-in are kept.",
+                onClick = { open(Screen.Update) },
+            )
+        )
+        add(
+            MenuRow(
                 title = "About",
                 subtitle = "Version ${BuildConfig.VERSION_NAME}",
                 chevron = true,
@@ -1720,7 +1938,117 @@ private fun buildRows(
         add(MenuRow("Disclaimer", subtitle = "Not affiliated with Apple"))
     }
 
+    Screen.Update -> buildList {
+        add(MenuRow("Installed Version", subtitle = BuildConfig.VERSION_NAME))
+        when (val state = update.state) {
+            UpdateState.Idle -> add(
+                MenuRow(
+                    title = "Check for Updates",
+                    subtitle = "Look for a newer version",
+                    chevron = true,
+                    onClick = update.onCheck,
+                )
+            )
+
+            UpdateState.Checking -> add(
+                MenuRow("Checking for Updates…", subtitle = "Talking to GitHub")
+            )
+
+            UpdateState.UpToDate -> {
+                add(
+                    MenuRow(
+                        title = "Up to Date",
+                        subtitle = "Version ${BuildConfig.VERSION_NAME} is the latest",
+                    )
+                )
+                add(
+                    MenuRow(
+                        title = "Check Again",
+                        subtitle = "Look for a newer version",
+                        chevron = true,
+                        onClick = update.onCheck,
+                    )
+                )
+            }
+
+            is UpdateState.Available -> {
+                val size = formatUpdateSize(state.release.sizeBytes)
+                add(
+                    MenuRow(
+                        title = "Download & Install",
+                        subtitle = if (size.isEmpty()) {
+                            "Version ${state.release.version}"
+                        } else {
+                            "Version ${state.release.version} · $size"
+                        },
+                        chevron = true,
+                        onClick = update.onDownload,
+                    )
+                )
+                add(
+                    MenuRow(
+                        title = "Check Again",
+                        subtitle = "Look for a newer version",
+                        chevron = true,
+                        onClick = update.onCheck,
+                    )
+                )
+            }
+
+            is UpdateState.Downloading -> add(
+                MenuRow(
+                    title = "Downloading ${state.release.version}…",
+                    subtitle = "${state.percent}%",
+                )
+            )
+
+            is UpdateState.Ready -> add(
+                MenuRow(
+                    title = "Install Update ${state.release.version}",
+                    subtitle = "Downloaded — tap to open the installer",
+                    chevron = true,
+                    onClick = update.onInstall,
+                )
+            )
+
+            is UpdateState.Failed -> add(
+                MenuRow(
+                    title = "Check Again",
+                    subtitle = "Last check failed — tap to retry",
+                    chevron = true,
+                    onClick = update.onCheck,
+                )
+            )
+        }
+        add(
+            MenuRow(
+                title = "Open on GitHub",
+                subtitle = "Releases page",
+                chevron = true,
+                onClick = update.onOpenGitHub,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Your Data",
+                subtitle = "Settings and sign-in are kept",
+                help = "Updates install over the existing app, so your " +
+                    "settings, playlists and Google sign-in stay on this device.",
+            )
+        )
+    }
+
     Screen.NowPlaying -> emptyList()
+}
+
+private fun updateSubtitle(state: UpdateState): String = when (state) {
+    UpdateState.Idle -> "Check for updates"
+    UpdateState.Checking -> "Checking…"
+    UpdateState.UpToDate -> "Up to date"
+    is UpdateState.Available -> "Version ${state.release.version} available"
+    is UpdateState.Downloading -> "Downloading ${state.percent}%"
+    is UpdateState.Ready -> "Ready to install ${state.release.version}"
+    is UpdateState.Failed -> "Check failed — tap to retry"
 }
 
 private fun openUrl(context: Context, url: String) {
