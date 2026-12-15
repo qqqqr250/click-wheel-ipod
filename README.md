@@ -120,6 +120,10 @@ The Google session cookies stay in the app's private storage and are only sent
 to `music.youtube.com`. **Sign Out** on the playlists screen deletes them. Search
 and playback keep working without signing in at all.
 
+If Google ever rejects the saved session, the iPod shows **Sign in again** and
+keeps the cookies it has, so a temporary hiccup or an expired token does not
+erase the login. The cookies are only deleted when you tap **Sign Out**.
+
 The app never receives your password: it is entered on Google's own HTTPS page
 inside the sign-in window and goes straight to Google. The app has no code that
 reads that page or logs credentials, and the saved session is excluded from

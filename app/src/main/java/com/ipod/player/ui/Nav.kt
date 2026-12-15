@@ -39,6 +39,7 @@ class YouTubeActions(
     val searchResults: List<YouTubeTrack>,
     val hasApiKey: Boolean,
     val signedIn: Boolean,
+    val sessionExpired: Boolean,
     val accountPlaylists: List<YouTubePlaylist>,
     val onImport: () -> Unit,
     val onApiKey: () -> Unit,

@@ -285,6 +285,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var promptImportAfterKey by remember { mutableStateOf(false) }
     var youtubeSearchResults by remember { mutableStateOf<List<YouTubeTrack>>(emptyList()) }
     var accountSignedIn by remember { mutableStateOf(YouTubeAccount.isSignedIn(context)) }
+    var accountExpired by remember { mutableStateOf(YouTubeAccount.isExpired(context)) }
     var accountPlaylists by remember { mutableStateOf<List<YouTubePlaylist>>(emptyList()) }
     var accountTracks by remember {
         mutableStateOf<Map<String, List<YouTubeTrack>>>(emptyMap())
@@ -464,6 +465,20 @@ fun IpodApp(autoplayVideoId: String? = null) {
     fun resetAccount() {
         YouTubeAccount.signOut(context)
         accountSignedIn = false
+        accountExpired = false
+        accountPlaylists = emptyList()
+        accountTracks = emptyMap()
+    }
+
+    /**
+     * Google rejected the saved cookies. Keep them instead of deleting them:
+     * a later retry or a fresh sign-in can still use the WebView session, and
+     * the user only loses the login when they choose Sign Out.
+     */
+    fun expireAccount() {
+        YouTubeAccount.markExpired(context)
+        accountSignedIn = false
+        accountExpired = true
         accountPlaylists = emptyList()
         accountTracks = emptyMap()
     }
@@ -472,23 +487,43 @@ fun IpodApp(autoplayVideoId: String? = null) {
         if (!YouTubeAccount.isSignedIn(context)) {
             accountSignedIn = false
             youtubeDialog = YouTubeDialog.Error(
-                "Sign in to YouTube Music to see the playlists in your library."
+                if (YouTubeAccount.isExpired(context)) {
+                    "Your Google session expired. Sign in again to see your playlists."
+                } else {
+                    "Sign in to YouTube Music to see the playlists in your library."
+                }
             )
             return
         }
         youtubeBusy = "Loading your playlists…"
         coroutineScope.launch {
             try {
-                val loaded = YouTubeAccount.libraryPlaylists(context)
-                accountPlaylists = loaded.sortedBy { it.title.lowercase() }
-                if (openAfterLoad && nav.last().screen !is Screen.YouTubeAccountPlaylists) {
-                    open(Screen.YouTubeAccountPlaylists)
+                var retried = false
+                while (true) {
+                    try {
+                        val loaded = YouTubeAccount.libraryPlaylists(context)
+                        YouTubeAccount.clearExpired(context)
+                        accountSignedIn = true
+                        accountExpired = false
+                        accountPlaylists = loaded.sortedBy { it.title.lowercase() }
+                        if (openAfterLoad && nav.last().screen !is Screen.YouTubeAccountPlaylists) {
+                            open(Screen.YouTubeAccountPlaylists)
+                        }
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (!retried && isAuthFailure(e) &&
+                            YouTubeAccount.refreshFromWebView(context)
+                        ) {
+                            retried = true
+                            continue
+                        }
+                        if (isAuthFailure(e)) expireAccount()
+                        showYouTubeError(e)
+                        break
+                    }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isAuthFailure(e)) resetAccount()
-                showYouTubeError(e)
             } finally {
                 youtubeBusy = null
             }
@@ -503,20 +538,36 @@ fun IpodApp(autoplayVideoId: String? = null) {
         youtubeBusy = "Loading ${playlist.title}…"
         coroutineScope.launch {
             try {
-                val tracks = YouTubeAccount.playlistTracks(context, playlist.id)
-                if (tracks.isEmpty()) {
-                    youtubeDialog = YouTubeDialog.Error(
-                        "\"${playlist.title}\" has no playable tracks."
-                    )
-                    return@launch
+                var retried = false
+                while (true) {
+                    try {
+                        val tracks = YouTubeAccount.playlistTracks(context, playlist.id)
+                        YouTubeAccount.clearExpired(context)
+                        accountSignedIn = true
+                        accountExpired = false
+                        if (tracks.isEmpty()) {
+                            youtubeDialog = YouTubeDialog.Error(
+                                "\"${playlist.title}\" has no playable tracks."
+                            )
+                            break
+                        }
+                        accountTracks = accountTracks + (playlist.id to tracks)
+                        open(Screen.YouTubeAccountTracks(playlist.id, playlist.title))
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (!retried && isAuthFailure(e) &&
+                            YouTubeAccount.refreshFromWebView(context)
+                        ) {
+                            retried = true
+                            continue
+                        }
+                        if (isAuthFailure(e)) expireAccount()
+                        showYouTubeError(e)
+                        break
+                    }
                 }
-                accountTracks = accountTracks + (playlist.id to tracks)
-                open(Screen.YouTubeAccountTracks(playlist.id, playlist.title))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isAuthFailure(e)) resetAccount()
-                showYouTubeError(e)
             } finally {
                 youtubeBusy = null
             }
@@ -544,6 +595,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
         if (result.resultCode == Activity.RESULT_OK && !cookies.isNullOrBlank()) {
             YouTubeAccount.saveCookies(context, cookies)
             accountSignedIn = true
+            accountExpired = false
             accountPlaylists = emptyList()
             accountTracks = emptyMap()
             fetchAccountPlaylists(openAfterLoad = true)
@@ -572,6 +624,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
         searchResults = youtubeSearchResults,
         hasApiKey = youtubeApiKey.isNotBlank(),
         signedIn = accountSignedIn,
+        sessionExpired = accountExpired,
         accountPlaylists = accountPlaylists,
         onImport = {
             youtubeDialog = if (youtubeApiKey.isBlank()) {
@@ -1071,6 +1124,7 @@ private fun buildRows(
                 title = "YouTube Music",
                 subtitle = when {
                     youtube.signedIn -> "Signed in"
+                    youtube.sessionExpired -> "Sign in again"
                     youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
                     else -> "Search music"
                 },
@@ -1183,6 +1237,8 @@ private fun buildRows(
             MenuRow(
                 title = "Your Playlists",
                 subtitle = when {
+                    !youtube.signedIn && youtube.sessionExpired ->
+                        "Sign in again"
                     !youtube.signedIn -> "Sign in to your Google account"
                     youtube.accountPlaylists.isNotEmpty() ->
                         countLabel(youtube.accountPlaylists.size)
@@ -1283,13 +1339,28 @@ private fun buildRows(
     }
 
     Screen.YouTubeAccountPlaylists -> buildList {
-        add(
-            MenuRow(
-                title = "Refresh",
-                subtitle = "Reload from YouTube Music",
-                onClick = youtube.onRefreshAccountPlaylists,
+        if (youtube.signedIn) {
+            add(
+                MenuRow(
+                    title = "Refresh",
+                    subtitle = "Reload from YouTube Music",
+                    onClick = youtube.onRefreshAccountPlaylists,
+                )
             )
-        )
+        } else {
+            add(
+                MenuRow(
+                    title = "Sign In",
+                    subtitle = if (youtube.sessionExpired) {
+                        "Session expired — sign in again"
+                    } else {
+                        "Sign in to YouTube Music"
+                    },
+                    chevron = true,
+                    onClick = youtube.onSignIn,
+                )
+            )
+        }
         add(
             MenuRow(
                 title = "Sign Out",
@@ -1503,6 +1574,7 @@ private fun buildRows(
                 title = "YouTube Music",
                 subtitle = when {
                     youtube.signedIn -> "Signed in"
+                    youtube.sessionExpired -> "Sign in again"
                     youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
                     else -> "Search & stream"
                 },

@@ -23,6 +23,7 @@ object YouTubeAccount {
 
     private const val PREFS = "youtube_account"
     private const val KEY_COOKIES = "cookies"
+    private const val KEY_EXPIRED = "expired"
     private const val BROWSE_URL =
         "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false&alt=json"
     private const val LIKED_PLAYLISTS = "FEmusic_liked_playlists"
@@ -38,11 +39,46 @@ object YouTubeAccount {
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun isSignedIn(context: Context): Boolean =
-        cookieHeader(context).contains("SAPISID=")
+        !isExpired(context) && cookieHeader(context).contains("SAPISID=")
+
+    /**
+     * True when the saved cookies are still there but Google has rejected them.
+     * Keeping them means a transient rejection never destroys the login; the
+     * user just signs in again (or the next request succeeds and clears this).
+     */
+    fun isExpired(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_EXPIRED, false) &&
+            cookieHeader(context).contains("SAPISID=")
+
+    fun markExpired(context: Context) {
+        prefs(context).edit().putBoolean(KEY_EXPIRED, true).apply()
+        Diag.w("YouTubeAccount", "saved session rejected; marked expired")
+    }
+
+    fun clearExpired(context: Context) {
+        prefs(context).edit().remove(KEY_EXPIRED).apply()
+    }
 
     fun saveCookies(context: Context, cookies: String) {
-        prefs(context).edit().putString(KEY_COOKIES, cookies).apply()
+        prefs(context).edit()
+            .putString(KEY_COOKIES, cookies)
+            .remove(KEY_EXPIRED)
+            .apply()
         Diag.i("YouTubeAccount", "session saved (${cookies.length} chars)")
+    }
+
+    /**
+     * Re-reads the cookies the sign-in WebView still holds. Google rotates
+     * cookies over time, so a fresh set can rescue a request that was rejected
+     * with an older copy. Returns true when the saved set actually changed.
+     */
+    fun refreshFromWebView(context: Context): Boolean {
+        val fresh = harvestCookies()
+        if (!fresh.contains("SAPISID=")) return false
+        if (fresh == cookieHeader(context)) return false
+        saveCookies(context, fresh)
+        Diag.i("YouTubeAccount", "session refreshed from WebView")
+        return true
     }
 
     /**
@@ -72,7 +108,7 @@ object YouTubeAccount {
     }
 
     fun signOut(context: Context) {
-        prefs(context).edit().remove(KEY_COOKIES).apply()
+        prefs(context).edit().remove(KEY_COOKIES).remove(KEY_EXPIRED).apply()
         runCatching {
             val manager = CookieManager.getInstance()
             manager.removeAllCookies(null)
