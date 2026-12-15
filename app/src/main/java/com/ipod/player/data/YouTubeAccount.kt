@@ -51,20 +51,77 @@ object YouTubeAccount {
             cookieHeader(context).contains("SAPISID=")
 
     fun markExpired(context: Context) {
-        prefs(context).edit().putBoolean(KEY_EXPIRED, true).apply()
+        prefs(context).edit().putBoolean(KEY_EXPIRED, true).commit()
         Diag.w("YouTubeAccount", "saved session rejected; marked expired")
     }
 
     fun clearExpired(context: Context) {
-        prefs(context).edit().remove(KEY_EXPIRED).apply()
+        prefs(context).edit().remove(KEY_EXPIRED).commit()
     }
 
     fun saveCookies(context: Context, cookies: String) {
+        // commit() writes the session to disk immediately so it is already
+        // durable if Android replaces the process for an update right after.
         prefs(context).edit()
             .putString(KEY_COOKIES, cookies)
             .remove(KEY_EXPIRED)
-            .apply()
+            .commit()
         Diag.i("YouTubeAccount", "session saved (${cookies.length} chars)")
+    }
+
+    /**
+     * Keeps the saved cookie header and the WebView cookie jar in sync on
+     * launch. An in-place update keeps both, but if either copy is missing
+     * (for example after a WebView reset or an interrupted write), restore it
+     * from the other so the Google session does not ask for a new login.
+     */
+    fun syncSessionOnStartup(context: Context) {
+        val saved = cookieHeader(context)
+        val fresh = harvestCookies()
+        when {
+            saved.contains("SAPISID=") && !fresh.contains("SAPISID=") -> {
+                restoreCookiesToWebView(saved)
+                runCatching { CookieManager.getInstance().flush() }
+                Diag.i("YouTubeAccount", "restored WebView cookies from saved session")
+            }
+
+            !saved.contains("SAPISID=") && fresh.contains("SAPISID=") -> {
+                prefs(context).edit()
+                    .putString(KEY_COOKIES, fresh)
+                    .remove(KEY_EXPIRED)
+                    .commit()
+                runCatching { CookieManager.getInstance().flush() }
+                Diag.i("YouTubeAccount", "restored saved session from WebView")
+            }
+
+            saved.contains("SAPISID=") && fresh != saved -> {
+                // Keep the saved header current with cookies Google rotated,
+                // without changing a pending expired flag.
+                prefs(context).edit().putString(KEY_COOKIES, fresh).commit()
+                Diag.i("YouTubeAccount", "session refreshed from WebView on launch")
+            }
+        }
+    }
+
+    private fun restoreCookiesToWebView(cookies: String) {
+        runCatching {
+            val manager = CookieManager.getInstance()
+            val urls = listOf(
+                "https://music.youtube.com",
+                "https://www.youtube.com",
+                "https://accounts.google.com",
+                "https://www.google.com",
+            )
+            for (part in cookies.split(';')) {
+                val cookie = part.trim()
+                if (!cookie.contains('=')) continue
+                val name = cookie.substringBefore('=')
+                if (name.isBlank()) continue
+                for (url in urls) {
+                    manager.setCookie(url, "$cookie; Path=/; Secure")
+                }
+            }
+        }
     }
 
     /**
@@ -124,7 +181,7 @@ object YouTubeAccount {
     }
 
     fun signOut(context: Context) {
-        prefs(context).edit().remove(KEY_COOKIES).remove(KEY_EXPIRED).apply()
+        prefs(context).edit().remove(KEY_COOKIES).remove(KEY_EXPIRED).commit()
         runCatching {
             val manager = CookieManager.getInstance()
             manager.removeAllCookies(null)

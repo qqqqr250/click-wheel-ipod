@@ -1779,19 +1779,6 @@ private fun buildRows(
         add(MenuRow("Artists", subtitle = artists.size.toString()))
         add(
             MenuRow(
-                title = "YouTube Music",
-                subtitle = when {
-                    youtube.signedIn -> "Signed in"
-                    youtube.sessionExpired -> "Sign in again"
-                    youtube.playlists.isNotEmpty() -> countLabel(youtube.playlists.size)
-                    else -> "Search & stream"
-                },
-                chevron = true,
-                onClick = { open(Screen.YouTube) },
-            )
-        )
-        add(
-            MenuRow(
                 title = "Playback Diagnostics",
                 subtitle = if (crashOnLastLaunch) {
                     "Last launch crashed — tap to share"

@@ -162,7 +162,9 @@ Because this is an in-place update — same package, same signing key — Androi
 keeps all app data: settings, imported playlists and the Google session. The app
 also flushes its cookie jar and preferences before opening the installer, and
 removes the downloaded APK from the cache after the update or on the next
-launch.
+launch. On startup the saved session and WebView cookies are kept in sync, so
+if either copy is missing it is restored from the other and the Google login
+stays signed in.
 
 Android may ask you to allow **install unknown apps** for the iPod the first
 time; the app offers to open that setting and continues when you come back.
