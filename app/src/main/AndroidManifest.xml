@@ -13,6 +13,7 @@
     <!-- Used only to hand a downloaded signed update to Android's installer.
          Installing over the same package keeps all app data intact. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <queries>
         <package android:name="com.google.android.apps.youtube.music" />

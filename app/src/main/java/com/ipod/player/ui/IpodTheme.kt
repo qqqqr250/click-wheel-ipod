@@ -52,6 +52,7 @@ class AppearanceStore(context: Context) {
         const val KEY_SPLIT_SCREEN = "split_screen"
         const val KEY_COVER_FLOW = "cover_flow"
         const val KEY_IMMERSIVE = "immersive"
+        const val KEY_FULL_SCREEN = "full_screen"
         const val KEY_TUTORIAL_SEEN = "tutorial_seen"
     }
 
@@ -136,6 +137,13 @@ class AppearanceStore(context: Context) {
             prefs.edit().putBoolean(KEY_IMMERSIVE, value).apply()
         }
 
+    /** Stretch the iPod body to the edges of the display. */
+    var fullScreen: Boolean
+        get() = prefs.getBoolean(KEY_FULL_SCREEN, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_FULL_SCREEN, value).apply()
+        }
+
     var tutorialSeen: Boolean
         get() = prefs.getBoolean(KEY_TUTORIAL_SEEN, false)
         set(value) {
@@ -155,6 +163,7 @@ class AppearanceStore(context: Context) {
             .remove(KEY_SPLIT_SCREEN)
             .remove(KEY_COVER_FLOW)
             .remove(KEY_IMMERSIVE)
+            .remove(KEY_FULL_SCREEN)
             .remove(KEY_TUTORIAL_SEEN)
             .apply()
     }

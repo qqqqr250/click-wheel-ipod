@@ -33,6 +33,7 @@ After that, new versions can be installed from **Settings → Software Update**.
 - **Now Playing screen** — album art, progress bar, elapsed / total time, queue position, shuffle / repeat indicators
 - **Volume by wheel** — turn the wheel on the Now Playing screen to change volume
 - **Background playback** — notification with previous / play-pause / next, pauses when headphones unplug
+- **Full-screen layout** — the iPod body stretches to the edges of the display by default (turn **Full Screen** off in Settings for the classic proportions)
 - **Immersive mode** — hide Android's bars so the iPod fills the screen
 - **Built-in tutorial** — a short guide to the wheel and menus, available again from Settings
 - **In-app updates** — check GitHub, download the signed APK and install it in place without losing settings, playlists or Google sign-in
@@ -63,8 +64,10 @@ off.
 setting in a panel beside the menu.
 
 **Click Wheel Size** and **Wheel Sensitivity** adjust the wheel, and **Vibrate**
-adds haptics alongside the click sounds. **Immersive Mode** hides Android's
-status and navigation bars.
+adds haptics alongside the click sounds. **Full Screen** stretches the iPod
+body to the edges of the display; turn it off to keep the classic proportions
+with a backdrop around the body. **Immersive Mode** hides Android's status and
+navigation bars.
 
 **Show Tutorial** replays the four-step guide. **About** shows the version,
 source code and license, and **Reset Settings** returns the appearance and

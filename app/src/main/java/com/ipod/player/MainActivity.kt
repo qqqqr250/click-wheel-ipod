@@ -14,6 +14,7 @@ import com.ipod.player.player.Player
 import com.ipod.player.ui.AppearanceStore
 import com.ipod.player.ui.IpodApp
 import com.ipod.player.ui.IpodColors
+import com.ipod.player.ui.WheelHaptics
 import com.ipod.player.ui.WheelSound
 
 class MainActivity : ComponentActivity() {
@@ -30,6 +31,8 @@ class MainActivity : ComponentActivity() {
         IpodColors.apply(appearance.deviceColor, appearance.screenTheme)
         WheelSound.init(this)
         WheelSound.enabled = appearance.clickSounds
+        WheelHaptics.init(this)
+        WheelHaptics.enabled = appearance.haptics
         // Keep the saved Google session and WebView cookies in sync before
         // the UI reads the signed-in state. An in-place update keeps both;
         // this also restores either copy if one went missing.

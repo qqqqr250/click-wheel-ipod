@@ -68,6 +68,7 @@ fun ClickWheel(
 ) {
     var pressed by remember { mutableStateOf(Zone.None) }
     val haptics = LocalHapticFeedback.current
+    val hapticsEnabledState = rememberUpdatedState(hapticsEnabled)
     val actions = rememberUpdatedState(
         WheelActions(
             onTurn = onTurn,
@@ -97,7 +98,7 @@ fun ClickWheel(
                     wheelGestures(
                         actions = actions,
                         haptics = haptics,
-                        hapticsEnabled = hapticsEnabled,
+                        hapticsEnabled = { hapticsEnabledState.value },
                         tickDegrees = tickDegrees,
                         onPressedChange = { pressed = it },
                     )
@@ -109,7 +110,7 @@ fun ClickWheel(
 private suspend fun PointerInputScope.wheelGestures(
     actions: androidx.compose.runtime.State<WheelActions>,
     haptics: HapticFeedback,
-    hapticsEnabled: Boolean,
+    hapticsEnabled: () -> Boolean,
     tickDegrees: Float,
     onPressedChange: (Zone) -> Unit,
 ) = awaitEachGesture {
@@ -166,9 +167,7 @@ private suspend fun PointerInputScope.wheelGestures(
                 if (steps != 0) {
                     actions.value.onScroll(steps)
                     accumulated -= steps * tick
-                    if (hapticsEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
+                    if (hapticsEnabled()) hapticTick(haptics)
                     repeat(abs(steps).coerceAtMost(4)) { WheelSound.play() }
                 }
             }
@@ -182,8 +181,8 @@ private suspend fun PointerInputScope.wheelGestures(
     }
 
     if (totalMove < slop) {
-        if (hapticsEnabled && zone != Zone.None) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (hapticsEnabled() && zone != Zone.None) {
+            hapticTick(haptics)
         }
         when (zone) {
             Zone.Center -> {
@@ -213,6 +212,14 @@ private suspend fun PointerInputScope.wheelGestures(
 
             Zone.None -> Unit
         }
+    }
+}
+
+private fun hapticTick(haptics: HapticFeedback) {
+    // Direct vibrator first; Compose's built-in feedback is a fallback for
+    // devices where the vibrator service cannot be reached.
+    if (!WheelHaptics.tick()) {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 }
 

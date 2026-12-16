@@ -100,6 +100,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var splitScreen by remember { mutableStateOf(appearance.splitScreen) }
     var coverFlowStyle by remember { mutableStateOf(appearance.coverFlowStyle) }
     var immersive by remember { mutableStateOf(appearance.immersive) }
+    var fullScreen by remember { mutableStateOf(appearance.fullScreen) }
     var showTutorial by remember { mutableStateOf(!appearance.tutorialSeen) }
     var showResetDialog by remember { mutableStateOf(false) }
 
@@ -108,6 +109,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     SideEffect {
         IpodColors.apply(deviceColor, screenTheme)
         WheelSound.enabled = clickSounds
+        WheelHaptics.enabled = hapticsEnabled
         Player.repeatMode = repeatMode
         val window = activity?.window
         if (window != null) {
@@ -185,6 +187,11 @@ fun IpodApp(autoplayVideoId: String? = null) {
         appearance.immersive = immersive
     }
 
+    fun toggleFullScreen() {
+        fullScreen = !fullScreen
+        appearance.fullScreen = fullScreen
+    }
+
     fun finishTutorial() {
         showTutorial = false
         appearance.tutorialSeen = true
@@ -203,6 +210,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
         splitScreen = appearance.splitScreen
         coverFlowStyle = appearance.coverFlowStyle
         immersive = appearance.immersive
+        fullScreen = appearance.fullScreen
         showResetDialog = false
         showTutorial = false
         Player.setSleepTimerOption(SleepTimerOption.Off)
@@ -991,6 +999,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             splitScreen = splitScreen,
             coverFlowStyle = coverFlowStyle,
             immersive = immersive,
+            fullScreen = fullScreen,
             open = ::open,
             playQueue = { list, index, shuffle -> playQueue(list, index, shuffle) },
             showDiagnostics = { showDiagnostics = true },
@@ -1007,6 +1016,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             toggleSplitScreen = ::toggleSplitScreen,
             chooseCoverFlowStyle = ::chooseCoverFlowStyle,
             toggleImmersive = ::toggleImmersive,
+            toggleFullScreen = ::toggleFullScreen,
             showTutorial = { showTutorial = true },
             resetSettings = { showResetDialog = true },
         )
@@ -1082,15 +1092,23 @@ fun IpodApp(autoplayVideoId: String? = null) {
             Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(
+                    horizontal = if (fullScreen) 0.dp else 14.dp,
+                    vertical = if (fullScreen) 0.dp else 10.dp,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val deviceWidth = min(maxWidth.value, maxHeight.value * 0.60f).dp
-                val deviceHeight = deviceWidth / 0.60f
+                val deviceWidth = if (fullScreen) {
+                    maxWidth
+                } else {
+                    min(maxWidth.value, maxHeight.value * 0.60f).dp
+                }
+                val deviceHeight = if (fullScreen) maxHeight else deviceWidth / 0.60f
 
                 IpodBody(
                     modifier = Modifier.width(deviceWidth).height(deviceHeight),
+                    fillScreen = fullScreen,
                     screenContent = {
                         when (screen) {
                             is Screen.NowPlaying ->
@@ -1207,6 +1225,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
 @Composable
 private fun IpodBody(
     modifier: Modifier = Modifier,
+    fillScreen: Boolean = false,
     screenContent: @Composable () -> Unit,
     wheelContent: @Composable (androidx.compose.ui.unit.Dp) -> Unit,
 ) {
@@ -1215,6 +1234,21 @@ private fun IpodBody(
         val h = maxHeight
         val corner = w * 0.09f
         val shape = RoundedCornerShape(corner)
+        // On a tall display, keep the screen's classic aspect ratio (scaled
+        // with the width) and let the wheel use the extra height, instead of
+        // stretching the screen into a tall rectangle.
+        val screenHeight = if (fillScreen) {
+            min((h * 0.405f).value, (w * 0.675f).value).dp
+        } else {
+            h * 0.405f
+        }
+        val sidePad = if (fillScreen) w * 0.055f else w * 0.075f
+        val wheelSize = if (fillScreen) {
+            val area = h - screenHeight - h * 0.066f
+            min((w * 0.86f).value, (area * 0.88f).value).dp
+        } else {
+            w * 0.795f
+        }
 
         Box(
             Modifier
@@ -1244,12 +1278,12 @@ private fun IpodBody(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = w * 0.075f, vertical = h * 0.033f)
+                    .padding(horizontal = sidePad, vertical = h * 0.033f)
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(h * 0.405f)
+                        .height(screenHeight)
                         .clip(RoundedCornerShape(w * 0.022f))
                         .background(IpodColors.Bezel)
                         .padding(w * 0.013f)
@@ -1268,7 +1302,7 @@ private fun IpodBody(
                     Modifier.fillMaxWidth().weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    wheelContent(w * 0.795f)
+                    wheelContent(wheelSize)
                 }
             }
         }
@@ -1297,6 +1331,7 @@ private fun buildRows(
     splitScreen: Boolean,
     coverFlowStyle: CoverFlowStyle,
     immersive: Boolean,
+    fullScreen: Boolean,
     open: (Screen) -> Unit,
     playQueue: (List<Song>, Int, Boolean) -> Unit,
     showDiagnostics: () -> Unit,
@@ -1313,6 +1348,7 @@ private fun buildRows(
     toggleSplitScreen: () -> Unit,
     chooseCoverFlowStyle: (CoverFlowStyle) -> Unit,
     toggleImmersive: () -> Unit,
+    toggleFullScreen: () -> Unit,
     showTutorial: () -> Unit,
     resetSettings: () -> Unit,
 ): List<MenuRow> = when (screen) {
@@ -1767,6 +1803,16 @@ private fun buildRows(
                 help = "Hides the Android status and navigation bars so the " +
                     "iPod fills the screen. Swipe to bring them back.",
                 onClick = toggleImmersive,
+            )
+        )
+        add(
+            MenuRow(
+                title = "Full Screen",
+                subtitle = if (fullScreen) "On" else "Off",
+                help = "Stretches the iPod body to the edges of the display. " +
+                    "Turn it off to keep the classic proportions with a " +
+                    "backdrop around the body.",
+                onClick = toggleFullScreen,
             )
         )
         add(
