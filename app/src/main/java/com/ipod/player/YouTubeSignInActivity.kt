@@ -164,7 +164,7 @@ class YouTubeSignInActivity : Activity() {
                 // Google sets SAPISID on the YouTube domain only after a
                 // successful login, whatever language the page title is in.
                 if (host.endsWith("youtube.com") &&
-                    YouTubeAccount.harvestCookies().contains("SAPISID=")
+                    YouTubeAccount.hasSession(YouTubeAccount.harvestCookies())
                 ) {
                     attemptFinish(auto = true)
                     return
@@ -209,7 +209,7 @@ class YouTubeSignInActivity : Activity() {
     private fun attemptFinish(auto: Boolean = false) {
         if (isFinishing) return
         val cookies = YouTubeAccount.harvestCookies()
-        if (!cookies.contains("SAPISID=")) {
+        if (!YouTubeAccount.hasSession(cookies)) {
             if (!auto) {
                 android.widget.Toast.makeText(
                     this,

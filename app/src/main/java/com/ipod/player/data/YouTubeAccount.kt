@@ -25,12 +25,18 @@ object YouTubeAccount {
     private const val KEY_COOKIES = "cookies"
     private const val KEY_EXPIRED = "expired"
     private const val BROWSE_URL =
-        "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false&alt=json"
+        "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false&alt=json" +
+            "&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
     private const val LIKED_PLAYLISTS = "FEmusic_liked_playlists"
     private const val MAX_PAGES = 20
     private const val MAX_TRACKS = 2000
     private const val CLIENT_NAME = "67"
-    private const val DEFAULT_VERSION = "1.20250101.00.00"
+    // YouTube Music accepts a dated WEB_REMIX client version. Use today's
+    // date if the home page did not expose its own version, so an old
+    // fallback never makes the API look signed out.
+    private fun defaultVersion(): String =
+        "1." + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+            .format(java.util.Date()) + ".01.00"
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
@@ -39,7 +45,7 @@ object YouTubeAccount {
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun isSignedIn(context: Context): Boolean =
-        !isExpired(context) && cookieHeader(context).contains("SAPISID=")
+        !isExpired(context) && hasSession(cookieHeader(context))
 
     /**
      * True when the saved cookies are still there but Google has rejected them.
@@ -48,7 +54,11 @@ object YouTubeAccount {
      */
     fun isExpired(context: Context): Boolean =
         prefs(context).getBoolean(KEY_EXPIRED, false) &&
-            cookieHeader(context).contains("SAPISID=")
+            hasSession(cookieHeader(context))
+
+    /** Google's newer web sessions use __Secure-3PAPISID; older ones use SAPISID. */
+    fun hasSession(cookies: String): Boolean =
+        cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID=")
 
     fun markExpired(context: Context) {
         prefs(context).edit().putBoolean(KEY_EXPIRED, true).commit()
@@ -79,26 +89,19 @@ object YouTubeAccount {
         val saved = cookieHeader(context)
         val fresh = harvestCookies()
         when {
-            saved.contains("SAPISID=") && !fresh.contains("SAPISID=") -> {
+            hasSession(saved) && !hasSession(fresh) -> {
                 restoreCookiesToWebView(saved)
                 runCatching { CookieManager.getInstance().flush() }
                 Diag.i("YouTubeAccount", "restored WebView cookies from saved session")
             }
 
-            !saved.contains("SAPISID=") && fresh.contains("SAPISID=") -> {
+            !hasSession(saved) && hasSession(fresh) -> {
                 prefs(context).edit()
                     .putString(KEY_COOKIES, fresh)
                     .remove(KEY_EXPIRED)
                     .commit()
                 runCatching { CookieManager.getInstance().flush() }
                 Diag.i("YouTubeAccount", "restored saved session from WebView")
-            }
-
-            saved.contains("SAPISID=") && fresh != saved -> {
-                // Keep the saved header current with cookies Google rotated,
-                // without changing a pending expired flag.
-                prefs(context).edit().putString(KEY_COOKIES, fresh).commit()
-                Diag.i("YouTubeAccount", "session refreshed from WebView on launch")
             }
         }
     }
@@ -131,7 +134,7 @@ object YouTubeAccount {
      */
     fun refreshFromWebView(context: Context): Boolean {
         val fresh = harvestCookies()
-        if (!fresh.contains("SAPISID=")) return false
+        if (!hasSession(fresh)) return false
         if (fresh == cookieHeader(context)) return false
         saveCookies(context, fresh)
         Diag.i("YouTubeAccount", "session refreshed from WebView")
@@ -209,9 +212,13 @@ object YouTubeAccount {
                     Diag.i(
                         "YouTubeAccount",
                         "library response: signed_in=${signedInFlag(page)} " +
-                            "bytes=${page.toString().length}",
+                            "client=${config.version} bytes=${page.toString().length}",
                     )
                     if (playlists.isEmpty() && signedInFlag(page) == "0") {
+                        Diag.w(
+                            "YouTubeAccount",
+                            "library rejected: signed_in=0 cookies=${cookieNames(cookies)}",
+                        )
                         throw YouTubeException(
                             "Google did not accept the saved session. Sign in again."
                         )
@@ -262,7 +269,7 @@ object YouTubeAccount {
 
     private fun requireCookies(context: Context): String {
         val cookies = cookieHeader(context)
-        if (!cookies.contains("SAPISID=")) {
+        if (!hasSession(cookies)) {
             throw YouTubeException("Sign in to YouTube Music first.")
         }
         return cookies
@@ -296,8 +303,8 @@ object YouTubeAccount {
             .find(body)
             ?.groupValues
             ?.getOrNull(1)
-            ?.ifBlank { DEFAULT_VERSION }
-            ?: DEFAULT_VERSION
+            ?.ifBlank { defaultVersion() }
+            ?: defaultVersion()
         val visitor = Regex("\"VISITOR_DATA\"\\s*:\\s*\"([^\"]+)\"")
             .find(body)
             ?.groupValues
@@ -334,6 +341,7 @@ object YouTubeAccount {
                 URLEncoder.encode(config.visitorData, "UTF-8"),
             )
             setRequestProperty("Origin", "https://music.youtube.com")
+            setRequestProperty("X-Origin", "https://music.youtube.com")
             setRequestProperty("Referer", "https://music.youtube.com/")
             setRequestProperty("Cookie", cookies)
             setRequestProperty("X-Goog-AuthUser", "0")
@@ -368,8 +376,9 @@ object YouTubeAccount {
     }
 
     private fun authHeader(cookies: String): String? {
-        val sapisid = cookieValue(cookies, "SAPISID")
-            ?: cookieValue(cookies, "__Secure-3PAPISID")
+        // Google's current web sessions authenticate with __Secure-3PAPISID.
+        val sapisid = cookieValue(cookies, "__Secure-3PAPISID")
+            ?: cookieValue(cookies, "SAPISID")
             ?: return null
         val timestamp = System.currentTimeMillis() / 1000
         val digest = MessageDigest.getInstance("SHA-1")
@@ -384,6 +393,13 @@ object YouTubeAccount {
         .firstOrNull { it.startsWith("$name=") }
         ?.substringAfter('=')
         ?.takeIf { it.isNotBlank() }
+
+    /** Cookie names only, for diagnostics; never log the session values. */
+    private fun cookieNames(cookies: String): String = cookies
+        .split(';')
+        .map { it.trim().substringBefore('=') }
+        .filter { it.isNotBlank() }
+        .joinToString(",")
 
     // --------------------------------------------------------------- parsing
 
