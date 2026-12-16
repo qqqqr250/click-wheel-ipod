@@ -25,6 +25,7 @@ sealed interface Screen {
     data object SleepTimerScreen : Screen
     data object WheelSizeScreen : Screen
     data object WheelSensitivityScreen : Screen
+    data object ScreenSizeScreen : Screen
     data object CoverFlowStyleScreen : Screen
     data object About : Screen
     data object Update : Screen
@@ -104,6 +105,7 @@ fun titleFor(screen: Screen): String = when (screen) {
     Screen.SleepTimerScreen -> "Sleep Timer"
     Screen.WheelSizeScreen -> "Click Wheel Size"
     Screen.WheelSensitivityScreen -> "Wheel Sensitivity"
+    Screen.ScreenSizeScreen -> "Screen Size"
     Screen.CoverFlowStyleScreen -> "Cover Flow"
     Screen.About -> "About"
     Screen.Update -> "Software Update"

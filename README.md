@@ -26,6 +26,7 @@ After that, new versions can be installed from **Settings → Software Update**.
 - **Click-wheel sounds & vibration** — the mechanical tick as you scroll and press, with optional haptics
 - **Device colors & themes** — Silver, Black, Blue, Pink or Green body with a Light or Dark screen, remembered across launches
 - **Wheel that fits you** — Small / Medium / Large wheel and Low / Medium / High sensitivity
+- **Screen Size** — Small / Medium / Large display so menus, text and artwork fit how you like
 - **Playback modes** — Shuffle, Repeat Off / All / One and a Sleep Timer (15–60 minutes or end of track)
 - **YouTube Music in the iPod** — search and stream tracks in-app with no account
 - **Your playlists** — optionally sign in with Google to play the playlists already in your YouTube Music library
@@ -63,7 +64,9 @@ off.
 **Split Screen** shows artwork, track details or help for the highlighted
 setting in a panel beside the menu.
 
-**Click Wheel Size** and **Wheel Sensitivity** adjust the wheel, and **Vibrate**
+**Screen Size** makes the iPod's display window, and the menus, text and
+artwork inside it, smaller or larger. **Click Wheel Size** and **Wheel
+Sensitivity** adjust the wheel, and **Vibrate**
 adds haptics alongside the click sounds. **Full Screen** stretches the iPod
 body to the edges of the display; turn it off to keep the classic proportions
 with a backdrop around the body. **Immersive Mode** hides Android's status and

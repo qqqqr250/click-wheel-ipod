@@ -13,6 +13,12 @@ enum class WheelSize(val label: String, val scale: Float) {
     Large("Large", 1.07f),
 }
 
+enum class ScreenSize(val label: String, val scale: Float) {
+    Small("Small", 0.85f),
+    Medium("Medium", 1f),
+    Large("Large", 1.18f),
+}
+
 enum class WheelSensitivity(val label: String, val tickDegrees: Float) {
     Low("Low", 27f),
     Medium("Medium", 20f),
@@ -49,6 +55,7 @@ class AppearanceStore(context: Context) {
         const val KEY_HAPTICS = "haptics"
         const val KEY_WHEEL_SIZE = "wheel_size"
         const val KEY_WHEEL_SENSITIVITY = "wheel_sensitivity"
+        const val KEY_SCREEN_SIZE = "screen_size"
         const val KEY_SPLIT_SCREEN = "split_screen"
         const val KEY_COVER_FLOW = "cover_flow"
         const val KEY_IMMERSIVE = "immersive"
@@ -117,6 +124,15 @@ class AppearanceStore(context: Context) {
             prefs.edit().putString(KEY_WHEEL_SENSITIVITY, value.name).apply()
         }
 
+    /** Size of the iPod's display window and the UI drawn inside it. */
+    var screenSize: ScreenSize
+        get() = ScreenSize.entries.firstOrNull {
+            it.name == prefs.getString(KEY_SCREEN_SIZE, null)
+        } ?: ScreenSize.Medium
+        set(value) {
+            prefs.edit().putString(KEY_SCREEN_SIZE, value.name).apply()
+        }
+
     var splitScreen: Boolean
         get() = prefs.getBoolean(KEY_SPLIT_SCREEN, true)
         set(value) {
@@ -160,6 +176,7 @@ class AppearanceStore(context: Context) {
             .remove(KEY_HAPTICS)
             .remove(KEY_WHEEL_SIZE)
             .remove(KEY_WHEEL_SENSITIVITY)
+            .remove(KEY_SCREEN_SIZE)
             .remove(KEY_SPLIT_SCREEN)
             .remove(KEY_COVER_FLOW)
             .remove(KEY_IMMERSIVE)

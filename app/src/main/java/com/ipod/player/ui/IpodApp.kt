@@ -97,6 +97,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var hapticsEnabled by remember { mutableStateOf(appearance.haptics) }
     var wheelSize by remember { mutableStateOf(appearance.wheelSize) }
     var wheelSensitivity by remember { mutableStateOf(appearance.wheelSensitivity) }
+    var screenSize by remember { mutableStateOf(appearance.screenSize) }
     var splitScreen by remember { mutableStateOf(appearance.splitScreen) }
     var coverFlowStyle by remember { mutableStateOf(appearance.coverFlowStyle) }
     var immersive by remember { mutableStateOf(appearance.immersive) }
@@ -172,6 +173,11 @@ fun IpodApp(autoplayVideoId: String? = null) {
         appearance.wheelSensitivity = sensitivity
     }
 
+    fun chooseScreenSize(size: ScreenSize) {
+        screenSize = size
+        appearance.screenSize = size
+    }
+
     fun toggleSplitScreen() {
         splitScreen = !splitScreen
         appearance.splitScreen = splitScreen
@@ -207,6 +213,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
         hapticsEnabled = appearance.haptics
         wheelSize = appearance.wheelSize
         wheelSensitivity = appearance.wheelSensitivity
+        screenSize = appearance.screenSize
         splitScreen = appearance.splitScreen
         coverFlowStyle = appearance.coverFlowStyle
         immersive = appearance.immersive
@@ -996,6 +1003,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             hapticsEnabled = hapticsEnabled,
             wheelSize = wheelSize,
             wheelSensitivity = wheelSensitivity,
+            screenSize = screenSize,
             splitScreen = splitScreen,
             coverFlowStyle = coverFlowStyle,
             immersive = immersive,
@@ -1013,6 +1021,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             toggleHaptics = ::toggleHaptics,
             chooseWheelSize = ::chooseWheelSize,
             chooseWheelSensitivity = ::chooseWheelSensitivity,
+            chooseScreenSize = ::chooseScreenSize,
             toggleSplitScreen = ::toggleSplitScreen,
             chooseCoverFlowStyle = ::chooseCoverFlowStyle,
             toggleImmersive = ::toggleImmersive,
@@ -1109,6 +1118,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
                 IpodBody(
                     modifier = Modifier.width(deviceWidth).height(deviceHeight),
                     fillScreen = fullScreen,
+                    screenScale = screenSize.scale,
                     screenContent = {
                         when (screen) {
                             is Screen.NowPlaying ->
@@ -1226,6 +1236,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
 private fun IpodBody(
     modifier: Modifier = Modifier,
     fillScreen: Boolean = false,
+    screenScale: Float = 1f,
     screenContent: @Composable () -> Unit,
     wheelContent: @Composable (androidx.compose.ui.unit.Dp) -> Unit,
 ) {
@@ -1236,18 +1247,23 @@ private fun IpodBody(
         val shape = RoundedCornerShape(corner)
         // On a tall display, keep the screen's classic aspect ratio (scaled
         // with the width) and let the wheel use the extra height, instead of
-        // stretching the screen into a tall rectangle.
-        val screenHeight = if (fillScreen) {
-            min((h * 0.405f).value, (w * 0.675f).value).dp
+        // stretching the screen into a tall rectangle. Screen Size scales the
+        // display and the menus drawn inside it.
+        val baseScreenHeight = if (fillScreen) {
+            min((h * 0.405f).value, (w * 0.675f).value)
         } else {
-            h * 0.405f
+            (h * 0.405f).value
         }
-        val sidePad = if (fillScreen) w * 0.055f else w * 0.075f
+        val screenHeight = (baseScreenHeight * screenScale).dp
+        val baseSide = if (fillScreen) 0.055f else 0.075f
+        val sideFraction = (baseSide - 0.11f * (screenScale - 1f))
+            .coerceIn(0.02f, 0.10f)
+        val sidePad = (w.value * sideFraction).dp
+        val wheelArea = h - screenHeight - h * 0.066f
         val wheelSize = if (fillScreen) {
-            val area = h - screenHeight - h * 0.066f
-            min((w * 0.86f).value, (area * 0.88f).value).dp
+            min((w * 0.86f).value, wheelArea.value * 0.82f).dp
         } else {
-            w * 0.795f
+            min((w * 0.795f).value, wheelArea.value * 0.90f).dp
         }
 
         Box(
@@ -1328,6 +1344,7 @@ private fun buildRows(
     hapticsEnabled: Boolean,
     wheelSize: WheelSize,
     wheelSensitivity: WheelSensitivity,
+    screenSize: ScreenSize,
     splitScreen: Boolean,
     coverFlowStyle: CoverFlowStyle,
     immersive: Boolean,
@@ -1345,6 +1362,7 @@ private fun buildRows(
     toggleHaptics: () -> Unit,
     chooseWheelSize: (WheelSize) -> Unit,
     chooseWheelSensitivity: (WheelSensitivity) -> Unit,
+    chooseScreenSize: (ScreenSize) -> Unit,
     toggleSplitScreen: () -> Unit,
     chooseCoverFlowStyle: (CoverFlowStyle) -> Unit,
     toggleImmersive: () -> Unit,
@@ -1752,6 +1770,17 @@ private fun buildRows(
         )
         add(
             MenuRow(
+                title = "Screen Size",
+                subtitle = screenSize.label,
+                chevron = true,
+                help = "Makes the iPod's screen and the menus inside it smaller " +
+                    "or larger. Large is easier to read; Small fits more " +
+                    "rows and gives the wheel more room.",
+                onClick = { open(Screen.ScreenSizeScreen) },
+            )
+        )
+        add(
+            MenuRow(
                 title = "Click Wheel Size",
                 subtitle = wheelSize.label,
                 chevron = true,
@@ -1900,6 +1929,20 @@ private fun buildRows(
                 else -> "Pause playback automatically after ${option.label}."
             },
             onClick = { chooseSleepTimer(option) },
+        )
+    }
+
+    Screen.ScreenSizeScreen -> ScreenSize.entries.map { size ->
+        MenuRow(
+            title = size.label,
+            subtitle = if (size == screenSize) "Selected" else null,
+            check = size == screenSize,
+            help = when (size) {
+                ScreenSize.Small -> "A compact screen with smaller text and more room for the wheel."
+                ScreenSize.Medium -> "The standard iPod screen."
+                ScreenSize.Large -> "A bigger screen with larger, easier-to-read text."
+            },
+            onClick = { chooseScreenSize(size) },
         )
     }
 

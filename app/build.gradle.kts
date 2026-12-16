@@ -19,8 +19,8 @@ android {
         applicationId = "com.ipod.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.7.4"
+        versionCode = 20
+        versionName = "1.7.5"
 
         val updateApiUrl = (project.findProperty("updateApiUrl") as String?)
             ?: "https://api.github.com/repos/qqqqr250/click-wheel-ipod/releases/latest"
