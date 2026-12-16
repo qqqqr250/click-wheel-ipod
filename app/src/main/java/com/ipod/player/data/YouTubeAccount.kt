@@ -60,6 +60,9 @@ object YouTubeAccount {
     fun hasSession(cookies: String): Boolean =
         cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID=")
 
+    /** True when cookies for a Google account are still stored, expired or not. */
+    fun hasSavedSession(context: Context): Boolean = hasSession(cookieHeader(context))
+
     fun markExpired(context: Context) {
         prefs(context).edit().putBoolean(KEY_EXPIRED, true).commit()
         Diag.w("YouTubeAccount", "saved session rejected; marked expired")
@@ -196,76 +199,123 @@ object YouTubeAccount {
     private fun cookieHeader(context: Context): String =
         prefs(context).getString(KEY_COOKIES, "").orEmpty()
 
+    /**
+     * Runs a library request with the saved session. If Google rejects it
+     * (for example after rotating the session cookies in the WebView), the
+     * cookies are re-read from the WebView and the request is tried once
+     * more with the fresh set before the rejection is reported. A single
+     * rejection never deletes the saved session.
+     */
+    private suspend fun <T> withFreshSession(
+        context: Context,
+        block: (cookies: String, config: WebConfig) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        var cookies = requireCookies(context)
+        var config = loadWebConfig(cookies)
+        val result = try {
+            block(cookies, config)
+        } catch (e: YouTubeAuthException) {
+            val fresh = harvestCookies()
+            if (!hasSession(fresh) || fresh == cookies) throw e
+            saveCookies(context, fresh)
+            cookies = fresh
+            config = loadWebConfig(cookies)
+            Diag.i("YouTubeAccount", "retrying with fresh WebView cookies")
+            block(cookies, config)
+        }
+        clearExpired(context)
+        result
+    }
+
     /** Playlists from the signed-in account's library (tracks are fetched later). */
     suspend fun libraryPlaylists(context: Context): List<YouTubePlaylist> =
-        withContext(Dispatchers.IO) {
-            val cookies = requireCookies(context)
-            val config = loadWebConfig(cookies)
-            val playlists = LinkedHashMap<String, YouTubePlaylist>()
-            val seenTokens = HashSet<String>()
-            var page = browse(config, cookies, JSONObject().put("browseId", LIKED_PLAYLISTS))
-            var pages = 0
-            while (pages < MAX_PAGES) {
-                val before = playlists.size
-                collectPlaylistCards(page, playlists)
-                if (pages == 0) {
-                    Diag.i(
-                        "YouTubeAccount",
-                        "library response: signed_in=${signedInFlag(page)} " +
-                            "client=${config.version} bytes=${page.toString().length}",
-                    )
-                    if (playlists.isEmpty() && signedInFlag(page) == "0") {
-                        Diag.w(
-                            "YouTubeAccount",
-                            "library rejected: signed_in=0 cookies=${cookieNames(cookies)}",
-                        )
-                        throw YouTubeException(
-                            "Google did not accept the saved session. Sign in again."
-                        )
-                    }
-                }
-                if (playlists.size == before) break
-                val token = findContinuation(page) ?: break
-                if (!seenTokens.add(token)) break
-                page = browse(config, cookies, JSONObject().put("continuation", token))
-                pages++
-            }
-            Diag.i(
-                "YouTubeAccount",
-                "library playlists=${playlists.size} pages=${pages + 1}",
-            )
-            playlists.values.toList()
+        withFreshSession(context) { cookies, config ->
+            loadLibrary(cookies, config)
         }
+
+    private fun loadLibrary(cookies: String, config: WebConfig): List<YouTubePlaylist> {
+        val playlists = LinkedHashMap<String, YouTubePlaylist>()
+        val seenTokens = HashSet<String>()
+        var page = browse(config, cookies, JSONObject().put("browseId", LIKED_PLAYLISTS))
+        var pages = 0
+        while (pages < MAX_PAGES) {
+            val before = playlists.size
+            collectPlaylistCards(page, playlists)
+            if (pages == 0) {
+                Diag.i(
+                    "YouTubeAccount",
+                    "library response: signed_in=${signedInFlag(page)} " +
+                        "client=${config.version} bytes=${page.toString().length}",
+                )
+                if (playlists.isEmpty() && signedInFlag(page) == "0") {
+                    Diag.w(
+                        "YouTubeAccount",
+                        "library rejected: signed_in=0 cookies=${cookieNames(cookies)}",
+                    )
+                    throw YouTubeAuthException(
+                        "Google did not accept the saved session. " +
+                            "Try Refresh again, or sign in again."
+                    )
+                }
+            }
+            if (playlists.size == before) break
+            val token = findContinuation(page) ?: break
+            if (!seenTokens.add(token)) break
+            page = browse(config, cookies, JSONObject().put("continuation", token))
+            pages++
+        }
+        Diag.i(
+            "YouTubeAccount",
+            "library playlists=${playlists.size} pages=${pages + 1}",
+        )
+        return playlists.values.toList()
+    }
 
     /** All tracks in one playlist, following continuations. */
     suspend fun playlistTracks(context: Context, playlistId: String): List<YouTubeTrack> =
-        withContext(Dispatchers.IO) {
-            val cookies = requireCookies(context)
-            val config = loadWebConfig(cookies)
-            val id = playlistId.removePrefix("VL")
-            val browseId = "VL$id"
-            val tracks = LinkedHashMap<String, YouTubeTrack>()
-            val seenTokens = HashSet<String>()
-            var page = browse(config, cookies, JSONObject().put("browseId", browseId))
-            var pages = 0
-            while (pages < MAX_PAGES && tracks.size < MAX_TRACKS) {
-                val before = tracks.size
-                // On the first page keep to the playlist shelf so that any
-                // "related" rows elsewhere in the response are ignored.
-                val scope = if (pages == 0) findPlaylistShelf(page) ?: page else page
-                collectTrackCards(scope, tracks)
-                if (tracks.size >= MAX_TRACKS || tracks.size == before) break
-                val token = findContinuation(scope) ?: findContinuation(page) ?: break
-                if (!seenTokens.add(token)) break
-                page = browse(config, cookies, JSONObject().put("continuation", token))
-                pages++
-            }
-            Diag.i(
-                "YouTubeAccount",
-                "playlist $id tracks=${tracks.size} pages=${pages + 1}",
-            )
-            tracks.values.toList()
+        withFreshSession(context) { cookies, config ->
+            loadPlaylist(cookies, config, playlistId)
         }
+
+    private fun loadPlaylist(
+        cookies: String,
+        config: WebConfig,
+        playlistId: String,
+    ): List<YouTubeTrack> {
+        val id = playlistId.removePrefix("VL")
+        val browseId = "VL$id"
+        val tracks = LinkedHashMap<String, YouTubeTrack>()
+        val seenTokens = HashSet<String>()
+        var page = browse(config, cookies, JSONObject().put("browseId", browseId))
+        var pages = 0
+        while (pages < MAX_PAGES && tracks.size < MAX_TRACKS) {
+            val before = tracks.size
+            // On the first page keep to the playlist shelf so that any
+            // "related" rows elsewhere in the response are ignored.
+            val scope = if (pages == 0) findPlaylistShelf(page) ?: page else page
+            collectTrackCards(scope, tracks)
+            if (tracks.size >= MAX_TRACKS || tracks.size == before) break
+            val token = findContinuation(scope) ?: findContinuation(page) ?: break
+            if (!seenTokens.add(token)) break
+            page = browse(config, cookies, JSONObject().put("continuation", token))
+            pages++
+        }
+        if (pages == 0 && tracks.isEmpty() && signedInFlag(page) == "0") {
+            Diag.w(
+                "YouTubeAccount",
+                "playlist $id rejected: signed_in=0 cookies=${cookieNames(cookies)}",
+            )
+            throw YouTubeAuthException(
+                "Google did not accept the saved session. " +
+                    "Try again, or sign in again."
+            )
+        }
+        Diag.i(
+            "YouTubeAccount",
+            "playlist $id tracks=${tracks.size} pages=${pages + 1}",
+        )
+        return tracks.values.toList()
+    }
 
     private fun requireCookies(context: Context): String {
         val cookies = cookieHeader(context)
@@ -288,7 +338,9 @@ object YouTubeAccount {
                     readTimeout = 20_000
                     setRequestProperty("User-Agent", UA)
                     setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                    if (cookies.isNotBlank()) setRequestProperty("Cookie", cookies)
+                    if (cookies.isNotBlank()) {
+                        setRequestProperty("Cookie", requestCookies(cookies))
+                    }
                 }
             try {
                 if (connection.responseCode !in 200..299) ""
@@ -343,7 +395,7 @@ object YouTubeAccount {
             setRequestProperty("Origin", "https://music.youtube.com")
             setRequestProperty("X-Origin", "https://music.youtube.com")
             setRequestProperty("Referer", "https://music.youtube.com/")
-            setRequestProperty("Cookie", cookies)
+            setRequestProperty("Cookie", requestCookies(cookies))
             setRequestProperty("X-Goog-AuthUser", "0")
             authHeader(cookies)?.let { setRequestProperty("Authorization", it) }
         }
@@ -355,8 +407,16 @@ object YouTubeAccount {
                 ?.use { it.readText() }
                 .orEmpty()
             when {
-                code == 401 || code == 403 ->
-                    throw YouTubeException("Your Google session expired. Sign in again.")
+                code == 401 || code == 403 -> {
+                    Diag.w(
+                        "YouTubeAccount",
+                        "browse HTTP $code cookies=${cookieNames(cookies)} " +
+                            "body=" + text.replace('\n', ' ').take(200),
+                    )
+                    throw YouTubeAuthException(
+                        "Your Google session expired. Sign in again."
+                    )
+                }
 
                 code !in 200..299 ->
                     throw YouTubeException("YouTube Music request failed (HTTP $code).")
@@ -393,6 +453,10 @@ object YouTubeAccount {
         .firstOrNull { it.startsWith("$name=") }
         ?.substringAfter('=')
         ?.takeIf { it.isNotBlank() }
+
+    /** Adds the consent cookie YouTube Music expects on its API calls. */
+    private fun requestCookies(cookies: String): String =
+        if (cookieValue(cookies, "SOCS") != null) cookies else "$cookies; SOCS=CAI"
 
     /** Cookie names only, for diagnostics; never log the session values. */
     private fun cookieNames(cookies: String): String = cookies

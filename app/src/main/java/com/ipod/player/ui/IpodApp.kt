@@ -65,6 +65,7 @@ import com.ipod.player.data.Song
 import com.ipod.player.data.UpdateRelease
 import com.ipod.player.data.UpdateState
 import com.ipod.player.data.YouTubeAccount
+import com.ipod.player.data.YouTubeAuthException
 import com.ipod.player.data.YouTubeException
 import com.ipod.player.data.YouTubeMusicApi
 import com.ipod.player.data.YouTubePlaylist
@@ -470,6 +471,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     // Signed-in library -----------------------------------------------------------
 
     fun isAuthFailure(error: Exception): Boolean {
+        if (error is YouTubeAuthException) return true
         val message = error.message.orEmpty()
         return message.contains("session", ignoreCase = true) ||
             message.contains("sign in", ignoreCase = true)
@@ -484,20 +486,22 @@ fun IpodApp(autoplayVideoId: String? = null) {
     }
 
     /**
-     * Google rejected the saved cookies. Keep them instead of deleting them:
-     * a later retry or a fresh sign-in can still use the WebView session, and
-     * the user only loses the login when they choose Sign Out.
+     * Google rejected the saved cookies. Keep the cookies and the loaded
+     * playlists: the WebView session may still be usable, so a retry or a
+     * fresh sign-in recovers without losing the list on screen. The user only
+     * loses the login when they choose Sign Out.
      */
     fun expireAccount() {
         YouTubeAccount.markExpired(context)
         accountSignedIn = false
         accountExpired = true
-        accountPlaylists = emptyList()
-        accountTracks = emptyMap()
     }
 
-    fun fetchAccountPlaylists(openAfterLoad: Boolean) {
-        if (!YouTubeAccount.isSignedIn(context)) {
+    fun fetchAccountPlaylists(openAfterLoad: Boolean, clearTracks: Boolean = false) {
+        // An "expired" flag alone must not block a retry: the saved cookies may
+        // still be valid, and the data layer re-reads fresh WebView cookies
+        // before giving up.
+        if (!YouTubeAccount.hasSavedSession(context)) {
             accountSignedIn = false
             youtubeDialog = YouTubeDialog.Error(
                 if (YouTubeAccount.isExpired(context)) {
@@ -519,6 +523,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
                         accountSignedIn = true
                         accountExpired = false
                         accountPlaylists = loaded.sortedBy { it.title.lowercase() }
+                        if (clearTracks) accountTracks = emptyMap()
                         if (openAfterLoad && nav.last().screen !is Screen.YouTubeAccountPlaylists) {
                             open(Screen.YouTubeAccountPlaylists)
                         }
@@ -847,8 +852,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             }
         },
         onRefreshAccountPlaylists = {
-            accountTracks = emptyMap()
-            fetchAccountPlaylists(openAfterLoad = false)
+            fetchAccountPlaylists(openAfterLoad = false, clearTracks = true)
         },
         onOpenAccountPlaylist = ::openAccountPlaylist,
         onPlayAccountPlaylist = { playlist ->
@@ -1547,15 +1551,7 @@ private fun buildRows(
     }
 
     Screen.YouTubeAccountPlaylists -> buildList {
-        if (youtube.signedIn) {
-            add(
-                MenuRow(
-                    title = "Refresh",
-                    subtitle = "Reload from YouTube Music",
-                    onClick = youtube.onRefreshAccountPlaylists,
-                )
-            )
-        } else {
+        if (!youtube.signedIn) {
             add(
                 MenuRow(
                     title = "Sign In",
@@ -1569,6 +1565,13 @@ private fun buildRows(
                 )
             )
         }
+        add(
+            MenuRow(
+                title = "Refresh",
+                subtitle = "Reload from YouTube Music",
+                onClick = youtube.onRefreshAccountPlaylists,
+            )
+        )
         add(
             MenuRow(
                 title = "Sign Out",

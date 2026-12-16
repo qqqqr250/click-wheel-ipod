@@ -120,7 +120,13 @@ class YouTubeStore(context: Context) {
     }
 }
 
-class YouTubeException(message: String) : Exception(message)
+open class YouTubeException(message: String) : Exception(message)
+
+/**
+ * Google rejected the saved session. Kept separate so the caller can re-read
+ * the WebView cookies and retry once before asking the user to sign in again.
+ */
+class YouTubeAuthException(message: String) : YouTubeException(message)
 
 /**
  * Minimal client for the official YouTube Data API v3 (no OAuth).
