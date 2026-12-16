@@ -9,6 +9,12 @@ import com.ipod.player.data.UpdateState
 import com.ipod.player.data.YouTubePlaylist
 import com.ipod.player.data.YouTubeTrack
 
+sealed interface YouTubeNoticeAction {
+    data object None : YouTubeNoticeAction
+    data object SetApiKey : YouTubeNoticeAction
+    data class OpenSong(val song: Song) : YouTubeNoticeAction
+}
+
 sealed interface Screen {
     data object Home : Screen
     data object Music : Screen
@@ -35,6 +41,16 @@ sealed interface Screen {
     data object YouTubeAccountPlaylists : Screen
     data class YouTubeAccountTracks(val playlistId: String, val title: String) : Screen
     data class YouTubeSearchResults(val query: String) : Screen
+    data object YouTubeSearchInput : Screen
+    data object YouTubeImportInput : Screen
+    data object YouTubeApiKeyInput : Screen
+    data class YouTubeRemoveConfirm(val playlist: YouTubePlaylist) : Screen
+    data class YouTubeNotice(
+        val title: String,
+        val message: String,
+        val confirmLabel: String = "OK",
+        val action: YouTubeNoticeAction = YouTubeNoticeAction.None,
+    ) : Screen
 }
 
 class YouTubeActions(
@@ -115,4 +131,9 @@ fun titleFor(screen: Screen): String = when (screen) {
     Screen.YouTubeAccountPlaylists -> "Your Playlists"
     is Screen.YouTubeAccountTracks -> screen.title
     is Screen.YouTubeSearchResults -> "Search"
+    Screen.YouTubeSearchInput -> "Search"
+    Screen.YouTubeImportInput -> "Import Playlist"
+    Screen.YouTubeApiKeyInput -> "API Key"
+    is Screen.YouTubeRemoveConfirm -> "Remove Playlist"
+    is Screen.YouTubeNotice -> screen.title
 }

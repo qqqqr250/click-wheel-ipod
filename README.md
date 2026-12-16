@@ -98,6 +98,10 @@ private, or bot-checked), and YouTube can change the endpoints at any time. When
 a track can't be played, the iPod offers **Open in YouTube Music** so the official
 app can try instead.
 
+Search, playlist links, loading progress and messages all stay inside the iPod's
+screen instead of opening modal pop-up dialogs, so the click wheel keeps control
+of the interface.
+
 On current devices the app streams through the same protected player path as the
 YouTube Music website, which keeps more tracks playable and survives YouTube's
 bot checks. This needs an up-to-date **Android System WebView** (Chrome 100 or

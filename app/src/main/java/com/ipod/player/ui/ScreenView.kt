@@ -21,8 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,11 +46,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,16 +72,20 @@ fun IpodMenuScreen(
     startIndex: Int,
     splitScreen: Boolean = false,
     modifier: Modifier = Modifier,
+    header: (@Composable (Dp) -> Unit)? = null,
+    headerFraction: Float = 0.30f,
 ) {
     val battery = rememberBatteryLevel()
     val playing = com.ipod.player.player.Player.isPlaying
 
     BoxWithConstraints(modifier) {
         val statusH = maxHeight * 0.155f
-        val rowH = (maxHeight - statusH) / VISIBLE_ROWS
+        val headerH = if (header != null) maxHeight * headerFraction else 0.dp
+        val visibleRows = if (header != null) 4 else VISIBLE_ROWS
+        val rowH = (maxHeight - statusH - headerH) / visibleRows
         Column(Modifier.fillMaxSize()) {
             StatusBar(title, playing, battery, statusH)
-            val end = min(startIndex + VISIBLE_ROWS, rows.size)
+            val end = min(startIndex + visibleRows, rows.size)
             if (splitScreen) {
                 Row(Modifier.fillMaxSize()) {
                     Column(
@@ -82,6 +94,7 @@ fun IpodMenuScreen(
                             .fillMaxSize()
                             .background(IpodColors.ScreenBg)
                     ) {
+                        header?.invoke(headerH)
                         for (i in startIndex until end) {
                             MenuRowView(
                                 row = rows[i],
@@ -97,6 +110,7 @@ fun IpodMenuScreen(
                     )
                 }
             } else {
+                header?.invoke(headerH)
                 for (i in startIndex until end) {
                     MenuRowView(
                         row = rows[i],
@@ -104,6 +118,134 @@ fun IpodMenuScreen(
                         rowHeight = rowH,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun IpodInputHeader(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    hint: String,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val fieldH = height * 0.46f
+    val fieldShape = RoundedCornerShape(fieldH * 0.20f)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .padding(horizontal = height * 0.10f, vertical = height * 0.06f),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(fieldH)
+                .clip(fieldShape)
+                .background(IpodColors.Divider)
+                .border(1.dp, IpodColors.SelectBottom.copy(alpha = 0.55f), fieldShape)
+                .padding(horizontal = fieldH * 0.22f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    color = IpodColors.ScreenDim.copy(alpha = 0.75f),
+                    fontSize = (fieldH.value * 0.40f).sp,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = IpodColors.ScreenText,
+                    fontSize = (fieldH.value * 0.40f).sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                cursorBrush = SolidColor(IpodColors.SelectBottom),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(height * 0.06f))
+        Text(
+            text = hint,
+            color = IpodColors.ScreenDim,
+            fontSize = (height.value * 0.112f).sp,
+            lineHeight = (height.value * 0.145f).sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun IpodMessageHeader(
+    message: String,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .padding(horizontal = height * 0.12f, vertical = height * 0.05f),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = message,
+            color = IpodColors.ScreenDim,
+            fontSize = (height.value * 0.105f).sp,
+            lineHeight = (height.value * 0.155f).sp,
+            maxLines = 6,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+        )
+    }
+}
+
+@Composable
+fun IpodBusyScreen(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    val battery = rememberBatteryLevel()
+    val playing = com.ipod.player.player.Player.isPlaying
+    BoxWithConstraints(modifier.background(IpodColors.ScreenBg)) {
+        val w = maxWidth
+        val h = maxHeight
+        val statusH = h * 0.155f
+        Column(Modifier.fillMaxSize()) {
+            StatusBar(title, playing, battery, statusH)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = w * 0.08f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val spinner = min(w.value * 0.14f, h.value * 0.20f).dp
+                CircularProgressIndicator(
+                    modifier = Modifier.size(spinner),
+                    color = IpodColors.SelectBottom,
+                    strokeWidth = spinner * 0.11f,
+                )
+                Spacer(Modifier.height(h * 0.05f))
+                Text(
+                    text = message,
+                    color = IpodColors.ScreenDim,
+                    fontSize = (h.value * 0.062f).sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

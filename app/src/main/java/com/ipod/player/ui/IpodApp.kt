@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -302,7 +303,9 @@ fun IpodApp(autoplayVideoId: String? = null) {
     val coroutineScope = rememberCoroutineScope()
     var youtubeApiKey by remember { mutableStateOf(youtubeStore.apiKey) }
     var youtubePlaylists by remember { mutableStateOf(youtubeStore.loadPlaylists()) }
-    var youtubeDialog by remember { mutableStateOf<YouTubeDialog?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var importLink by remember { mutableStateOf("") }
+    var apiKeyDraft by remember { mutableStateOf("") }
     var showDiagnostics by remember { mutableStateOf(false) }
     val lastLaunchCrashed = remember { Diag.hasCrash(context) }
     var youtubeBusy by remember { mutableStateOf<String?>(null) }
@@ -320,10 +323,48 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var updateBusyDetail by remember { mutableStateOf("From GitHub") }
     var waitingForInstallPermission by remember { mutableStateOf(false) }
 
+    fun replaceCurrent(target: Screen) {
+        if (nav.size > 1) {
+            nav[nav.lastIndex] = NavEntry(target)
+        } else {
+            nav.add(NavEntry(target))
+        }
+    }
+
+    /**
+     * Shows a message inside the iPod display instead of a modal dialog.
+     * Pressing MENU or choosing the action returns to the screen underneath.
+     */
+    fun showNotice(
+        title: String,
+        message: String,
+        confirmLabel: String = "OK",
+        action: YouTubeNoticeAction = YouTubeNoticeAction.None,
+    ) {
+        val notice = Screen.YouTubeNotice(title, message, confirmLabel, action)
+        val top = nav.lastOrNull()?.screen
+        if (top is Screen.YouTubeNotice) {
+            nav[nav.lastIndex] = NavEntry(notice)
+        } else {
+            nav.add(NavEntry(notice))
+        }
+    }
+
     fun showYouTubeError(error: Exception) {
-        youtubeDialog = YouTubeDialog.Error(
-            error.message?.takeIf { it.isNotBlank() }
-                ?: "Something went wrong talking to YouTube. Try again."
+        showNotice(
+            title = "YouTube Music",
+            message = error.message?.takeIf { it.isNotBlank() }
+                ?: "Something went wrong talking to YouTube. Try again.",
+        )
+    }
+
+    fun showApiKeyNeeded() {
+        showNotice(
+            title = "API Key Needed",
+            message = "Playlist import uses the official YouTube Data API. " +
+                "Add a free API key first — it stays on this device.",
+            confirmLabel = "Set API Key",
+            action = YouTubeNoticeAction.SetApiKey,
         )
     }
 
@@ -335,18 +376,18 @@ fun IpodApp(autoplayVideoId: String? = null) {
     fun importPlaylist(raw: String) {
         val playlistId = YouTubeMusicApi.parsePlaylistId(raw)
         if (playlistId == null) {
-            youtubeDialog = YouTubeDialog.Error(
-                "That doesn't look like a playlist link. Copy the playlist link " +
-                    "from YouTube Music and try again."
+            showNotice(
+                title = "Import Playlist",
+                message = "That doesn't look like a playlist link. Copy the playlist " +
+                    "link from YouTube Music and try again.",
             )
             return
         }
         if (youtubeApiKey.isBlank()) {
-            youtubeDialog = YouTubeDialog.ApiKeyRequired
+            showApiKeyNeeded()
             return
         }
 
-        youtubeDialog = null
         youtubeBusy = "Importing playlist…"
         coroutineScope.launch {
             try {
@@ -354,7 +395,12 @@ fun IpodApp(autoplayVideoId: String? = null) {
                 saveYouTubePlaylists(
                     youtubePlaylists.filterNot { it.id == playlist.id } + playlist
                 )
-                open(Screen.YouTubePlaylistTracks(playlist.id, playlist.title))
+                val target = Screen.YouTubePlaylistTracks(playlist.id, playlist.title)
+                if (nav.last().screen is Screen.YouTubeImportInput) {
+                    replaceCurrent(target)
+                } else {
+                    open(target)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -367,7 +413,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
 
     fun refreshPlaylist(playlist: YouTubePlaylist) {
         if (youtubeApiKey.isBlank()) {
-            youtubeDialog = YouTubeDialog.ApiKeyRequired
+            showApiKeyNeeded()
             return
         }
 
@@ -403,11 +449,16 @@ fun IpodApp(autoplayVideoId: String? = null) {
     }
 
     fun removePlaylist(playlist: YouTubePlaylist) {
-        youtubeDialog = null
         saveYouTubePlaylists(youtubePlaylists.filterNot { it.id == playlist.id })
-        val top = nav.lastOrNull()?.screen
-        if (top is Screen.YouTubePlaylistTracks && top.playlistId == playlist.id) {
-            goBack()
+        while (nav.size > 1) {
+            when (val top = nav.last().screen) {
+                is Screen.YouTubeRemoveConfirm -> goBack()
+                is Screen.YouTubePlaylistTracks -> {
+                    if (top.playlistId == playlist.id) goBack()
+                    break
+                }
+                else -> break
+            }
         }
     }
 
@@ -415,12 +466,14 @@ fun IpodApp(autoplayVideoId: String? = null) {
         val trimmed = key.trim()
         youtubeApiKey = trimmed
         youtubeStore.apiKey = trimmed
-        youtubeDialog = if (trimmed.isNotBlank() && promptImportAfterKey) {
-            YouTubeDialog.Import
-        } else {
-            null
-        }
+        apiKeyDraft = trimmed
+        val goImport = trimmed.isNotBlank() && promptImportAfterKey
         promptImportAfterKey = false
+        if (goImport) {
+            replaceCurrent(Screen.YouTubeImportInput)
+        } else {
+            goBack()
+        }
     }
 
     fun pauseLocalForYouTube() {
@@ -456,19 +509,30 @@ fun IpodApp(autoplayVideoId: String? = null) {
 
     fun searchYouTube(raw: String) {
         val query = raw.trim()
-        if (query.isEmpty()) return
-        youtubeDialog = null
+        if (query.isEmpty()) {
+            showNotice(
+                title = "Search",
+                message = "Type a song, artist, or album first.",
+            )
+            return
+        }
         youtubeBusy = "Searching YouTube Music…"
         coroutineScope.launch {
             try {
                 val results = YouTubeStreamClient.search(query)
                 youtubeSearchResults = results
                 if (results.isEmpty()) {
-                    youtubeDialog = YouTubeDialog.Error("No songs found for \"$query\".")
+                    showNotice(
+                        title = "Search",
+                        message = "No songs found for \"$query\".",
+                    )
                 } else {
                     val target = Screen.YouTubeSearchResults(query)
-                    if (nav.last().screen is Screen.YouTubeSearchResults) {
-                        nav[nav.lastIndex] = NavEntry(target)
+                    val top = nav.last().screen
+                    if (top is Screen.YouTubeSearchInput ||
+                        top is Screen.YouTubeSearchResults
+                    ) {
+                        replaceCurrent(target)
                     } else {
                         open(target)
                     }
@@ -518,12 +582,13 @@ fun IpodApp(autoplayVideoId: String? = null) {
         // before giving up.
         if (!YouTubeAccount.hasSavedSession(context)) {
             accountSignedIn = false
-            youtubeDialog = YouTubeDialog.Error(
-                if (YouTubeAccount.isExpired(context)) {
+            showNotice(
+                title = "Your Playlists",
+                message = if (YouTubeAccount.isExpired(context)) {
                     "Your Google session expired. Sign in again to see your playlists."
                 } else {
                     "Sign in to YouTube Music to see the playlists in your library."
-                }
+                },
             )
             return
         }
@@ -579,8 +644,9 @@ fun IpodApp(autoplayVideoId: String? = null) {
                         accountSignedIn = true
                         accountExpired = false
                         if (tracks.isEmpty()) {
-                            youtubeDialog = YouTubeDialog.Error(
-                                "\"${playlist.title}\" has no playable tracks."
+                            showNotice(
+                                title = "Your Playlists",
+                                message = "\"${playlist.title}\" has no playable tracks.",
                             )
                             break
                         }
@@ -648,7 +714,6 @@ fun IpodApp(autoplayVideoId: String? = null) {
         } else {
             YouTubeLinks.openVideo(context, videoId)
         }
-        youtubeDialog = null
         Player.clearStreamError()
     }
 
@@ -826,17 +891,21 @@ fun IpodApp(autoplayVideoId: String? = null) {
         sessionExpired = accountExpired,
         accountPlaylists = accountPlaylists,
         onImport = {
-            youtubeDialog = if (youtubeApiKey.isBlank()) {
-                YouTubeDialog.ApiKeyRequired
+            if (youtubeApiKey.isBlank()) {
+                showApiKeyNeeded()
             } else {
-                YouTubeDialog.Import
+                importLink = ""
+                open(Screen.YouTubeImportInput)
             }
         },
         onApiKey = {
             promptImportAfterKey = false
-            youtubeDialog = YouTubeDialog.ApiKey
+            apiKeyDraft = youtubeApiKey
+            open(Screen.YouTubeApiKeyInput)
         },
-        onSearch = { youtubeDialog = YouTubeDialog.Search },
+        onSearch = {
+            open(Screen.YouTubeSearchInput)
+        },
         onOpenApp = {
             pauseLocalForYouTube()
             YouTubeLinks.openApp(context)
@@ -856,7 +925,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             playYouTubeTracks(youtubeSearchResults, index, null)
         },
         onRefresh = ::refreshPlaylist,
-        onDelete = { youtubeDialog = YouTubeDialog.Delete(it) },
+        onDelete = { open(Screen.YouTubeRemoveConfirm(it)) },
         onSignIn = ::startSignIn,
         onSignOut = ::signOutAccount,
         onOpenAccountPlaylists = {
@@ -919,7 +988,13 @@ fun IpodApp(autoplayVideoId: String? = null) {
 
     LaunchedEffect(Player.streamError) {
         Player.streamError?.let { error ->
-            youtubeDialog = YouTubeDialog.StreamError(error.song, error.message)
+            Player.clearStreamError()
+            showNotice(
+                title = "Can't Play This Track",
+                message = error.message,
+                confirmLabel = "Open in YouTube Music",
+                action = YouTubeNoticeAction.OpenSong(error.song),
+            )
         }
     }
 
@@ -979,8 +1054,102 @@ fun IpodApp(autoplayVideoId: String? = null) {
                 )
             )
         }
-    } else {
-        buildRows(
+    } else when (screen) {
+        Screen.YouTubeSearchInput -> listOf(
+            MenuRow(
+                title = "Search",
+                subtitle = if (searchQuery.isBlank()) {
+                    "Type a song, artist or album first"
+                } else {
+                    "Stream results in the iPod"
+                },
+                onClick = { searchYouTube(searchQuery) },
+            ),
+            MenuRow(
+                title = "Clear",
+                subtitle = if (searchQuery.isEmpty()) "Nothing typed" else "Erase the text",
+                onClick = { searchQuery = "" },
+            ),
+            MenuRow(title = "Cancel", onClick = { goBack() }),
+        )
+
+        Screen.YouTubeImportInput -> listOf(
+            MenuRow(
+                title = "Import",
+                subtitle = if (importLink.isBlank()) {
+                    "Paste a playlist link first"
+                } else {
+                    "Load the playlist into the iPod"
+                },
+                onClick = { importPlaylist(importLink) },
+            ),
+            MenuRow(
+                title = "Clear",
+                subtitle = if (importLink.isEmpty()) "Nothing pasted" else "Erase the link",
+                onClick = { importLink = "" },
+            ),
+            MenuRow(title = "Cancel", onClick = { goBack() }),
+        )
+
+        Screen.YouTubeApiKeyInput -> listOf(
+            MenuRow(
+                title = "Save",
+                subtitle = if (apiKeyDraft.isBlank()) {
+                    "Paste your API key first"
+                } else {
+                    "Stored only on this device"
+                },
+                onClick = { saveYouTubeApiKey(apiKeyDraft) },
+            ),
+            MenuRow(
+                title = "Open Google Cloud Console",
+                subtitle = "Create a free YouTube Data API v3 key",
+                onClick = { YouTubeLinks.openApiConsole(context) },
+            ),
+            MenuRow(
+                title = "Cancel",
+                onClick = {
+                    promptImportAfterKey = false
+                    goBack()
+                },
+            ),
+        )
+
+        is Screen.YouTubeRemoveConfirm -> listOf(
+            MenuRow(
+                title = "Remove",
+                subtitle = "Only from the iPod — YouTube is unchanged",
+                onClick = { removePlaylist(screen.playlist) },
+            ),
+            MenuRow(title = "Cancel", onClick = { goBack() }),
+        )
+
+        is Screen.YouTubeNotice -> buildList {
+            add(
+                MenuRow(
+                    title = screen.confirmLabel,
+                    onClick = {
+                        when (val action = screen.action) {
+                            YouTubeNoticeAction.None -> goBack()
+                            YouTubeNoticeAction.SetApiKey -> {
+                                promptImportAfterKey = true
+                                apiKeyDraft = youtubeApiKey
+                                replaceCurrent(Screen.YouTubeApiKeyInput)
+                            }
+                            is YouTubeNoticeAction.OpenSong -> {
+                                openYouTubeSongExternally(action.song)
+                                goBack()
+                            }
+                        }
+                    },
+                )
+            )
+            if (screen.action != YouTubeNoticeAction.None) {
+                add(MenuRow(title = "Cancel", onClick = { goBack() }))
+            }
+        }
+
+        else -> buildRows(
             screen = screen,
             context = context,
             songs = songList,
@@ -1028,7 +1197,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
             toggleFullScreen = ::toggleFullScreen,
             showTutorial = { showTutorial = true },
             resetSettings = { showResetDialog = true },
-        )
+            )
     }
 
     LaunchedEffect(rows.size, screen) {
@@ -1120,7 +1289,14 @@ fun IpodApp(autoplayVideoId: String? = null) {
                     fillScreen = fullScreen,
                     screenScale = screenSize.scale,
                     screenContent = {
-                        when (screen) {
+                        val busy = youtubeBusy
+                        if (busy != null) {
+                            IpodBusyScreen(
+                                title = titleFor(screen),
+                                message = busy,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else when (screen) {
                             is Screen.NowPlaying ->
                                 IpodNowPlayingScreen(Modifier.fillMaxSize())
 
@@ -1132,14 +1308,67 @@ fun IpodApp(autoplayVideoId: String? = null) {
                                     modifier = Modifier.fillMaxSize(),
                                 )
 
-                            else -> IpodMenuScreen(
-                                title = titleFor(screen),
-                                rows = rows,
-                                selectedIndex = entry.index,
-                                startIndex = entry.start,
-                                splitScreen = splitScreen,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            else -> {
+                                val header: (@Composable (Dp) -> Unit)? = when (screen) {
+                                    Screen.YouTubeSearchInput -> { h ->
+                                        IpodInputHeader(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            placeholder = "Song or artist",
+                                            hint = "Type, then choose Search. No account needed.",
+                                            height = h,
+                                        )
+                                    }
+
+                                    Screen.YouTubeImportInput -> { h ->
+                                        IpodInputHeader(
+                                            value = importLink,
+                                            onValueChange = { importLink = it },
+                                            placeholder = "…/playlist?list=PL…",
+                                            hint = "Paste a public or unlisted YouTube Music playlist link.",
+                                            height = h,
+                                        )
+                                    }
+
+                                    Screen.YouTubeApiKeyInput -> { h ->
+                                        IpodInputHeader(
+                                            value = apiKeyDraft,
+                                            onValueChange = { apiKeyDraft = it },
+                                            placeholder = "AIza…",
+                                            hint = "YouTube Data API v3 key. Stored only on this device.",
+                                            height = h,
+                                        )
+                                    }
+
+                                    is Screen.YouTubeRemoveConfirm -> { h ->
+                                        IpodMessageHeader(
+                                            message = "\"${screen.playlist.title}\" will be " +
+                                                "removed from the iPod. Nothing is deleted " +
+                                                "from YouTube.",
+                                            height = h,
+                                        )
+                                    }
+
+                                    is Screen.YouTubeNotice -> { h ->
+                                        IpodMessageHeader(message = screen.message, height = h)
+                                    }
+
+                                    else -> null
+                                }
+                                val inputScreen = screen is Screen.YouTubeSearchInput ||
+                                    screen is Screen.YouTubeImportInput ||
+                                    screen is Screen.YouTubeApiKeyInput
+                                IpodMenuScreen(
+                                    title = titleFor(screen),
+                                    rows = rows,
+                                    selectedIndex = entry.index,
+                                    startIndex = entry.start,
+                                    splitScreen = splitScreen,
+                                    modifier = Modifier.fillMaxSize(),
+                                    header = header,
+                                    headerFraction = if (inputScreen) 0.30f else 0.42f,
+                                )
+                            }
                         }
                     },
                     wheelContent = { baseWheelSize ->
@@ -1163,27 +1392,6 @@ fun IpodApp(autoplayVideoId: String? = null) {
         if (showDiagnostics) {
             DiagnosticsDialog(onDismiss = { showDiagnostics = false })
         }
-
-        YouTubeDialogHost(
-            dialog = youtubeDialog,
-            apiKey = youtubeApiKey,
-            busyMessage = youtubeBusy,
-            onDismiss = {
-                if (youtubeDialog is YouTubeDialog.StreamError) {
-                    Player.clearStreamError()
-                }
-                youtubeDialog = null
-            },
-            onSaveApiKey = ::saveYouTubeApiKey,
-            onImport = ::importPlaylist,
-            onDelete = ::removePlaylist,
-            onSetApiKey = {
-                promptImportAfterKey = true
-                youtubeDialog = YouTubeDialog.ApiKey
-            },
-            onSearch = ::searchYouTube,
-            onOpenExternal = ::openYouTubeSongExternally,
-        )
 
         updateBusy?.let { message ->
             UpdateProgressDialog(message = message, detail = updateBusyDetail)
@@ -2118,6 +2326,8 @@ private fun buildRows(
     }
 
     Screen.NowPlaying -> emptyList()
+
+    else -> emptyList()
 }
 
 private fun updateSubtitle(state: UpdateState): String = when (state) {

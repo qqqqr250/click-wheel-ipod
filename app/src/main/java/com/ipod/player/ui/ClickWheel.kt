@@ -69,6 +69,7 @@ fun ClickWheel(
     var pressed by remember { mutableStateOf(Zone.None) }
     val haptics = LocalHapticFeedback.current
     val hapticsEnabledState = rememberUpdatedState(hapticsEnabled)
+    val tickDegreesState = rememberUpdatedState(tickDegrees)
     val actions = rememberUpdatedState(
         WheelActions(
             onTurn = onTurn,
@@ -99,7 +100,7 @@ fun ClickWheel(
                         actions = actions,
                         haptics = haptics,
                         hapticsEnabled = { hapticsEnabledState.value },
-                        tickDegrees = tickDegrees,
+                        tickDegrees = { tickDegreesState.value },
                         onPressedChange = { pressed = it },
                     )
                 }
@@ -111,7 +112,7 @@ private suspend fun PointerInputScope.wheelGestures(
     actions: androidx.compose.runtime.State<WheelActions>,
     haptics: HapticFeedback,
     hapticsEnabled: () -> Boolean,
-    tickDegrees: Float,
+    tickDegrees: () -> Float,
     onPressedChange: (Zone) -> Unit,
 ) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
@@ -122,7 +123,6 @@ private suspend fun PointerInputScope.wheelGestures(
     val radius = min(w, h) / 2f
     val centerRadius = radius * 0.355f
     val slop = 10f * density
-    val tick = tickDegrees
 
     val downDx = down.position.x - cx
     val downDy = down.position.y - cy
@@ -163,10 +163,10 @@ private suspend fun PointerInputScope.wheelGestures(
 
                 actions.value.onTurn(deltaDegrees * acceleration)
 
-                val steps = (accumulated / tick).toInt()
+                val steps = (accumulated / tickDegrees()).toInt()
                 if (steps != 0) {
                     actions.value.onScroll(steps)
-                    accumulated -= steps * tick
+                    accumulated -= steps * tickDegrees()
                     if (hapticsEnabled()) hapticTick(haptics)
                     repeat(abs(steps).coerceAtMost(4)) { WheelSound.play() }
                 }
