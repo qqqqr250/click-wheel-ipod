@@ -306,6 +306,9 @@ fun IpodApp(autoplayVideoId: String? = null) {
     var searchQuery by remember { mutableStateOf("") }
     var importLink by remember { mutableStateOf("") }
     var apiKeyDraft by remember { mutableStateOf("") }
+    var keyboardVisible by remember { mutableStateOf(true) }
+    var keyboardShift by remember { mutableStateOf(false) }
+    var keyboardSymbols by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
     val lastLaunchCrashed = remember { Diag.hasCrash(context) }
     var youtubeBusy by remember { mutableStateOf<String?>(null) }
@@ -329,6 +332,13 @@ fun IpodApp(autoplayVideoId: String? = null) {
         } else {
             nav.add(NavEntry(target))
         }
+    }
+
+    fun beginInput(target: Screen) {
+        keyboardVisible = true
+        keyboardShift = false
+        keyboardSymbols = false
+        open(target)
     }
 
     /**
@@ -470,6 +480,9 @@ fun IpodApp(autoplayVideoId: String? = null) {
         val goImport = trimmed.isNotBlank() && promptImportAfterKey
         promptImportAfterKey = false
         if (goImport) {
+            keyboardVisible = true
+            keyboardShift = false
+            keyboardSymbols = false
             replaceCurrent(Screen.YouTubeImportInput)
         } else {
             goBack()
@@ -508,6 +521,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
     }
 
     fun searchYouTube(raw: String) {
+        if (youtubeBusy != null) return
         val query = raw.trim()
         if (query.isEmpty()) {
             showNotice(
@@ -895,16 +909,16 @@ fun IpodApp(autoplayVideoId: String? = null) {
                 showApiKeyNeeded()
             } else {
                 importLink = ""
-                open(Screen.YouTubeImportInput)
+                beginInput(Screen.YouTubeImportInput)
             }
         },
         onApiKey = {
             promptImportAfterKey = false
             apiKeyDraft = youtubeApiKey
-            open(Screen.YouTubeApiKeyInput)
+            beginInput(Screen.YouTubeApiKeyInput)
         },
         onSearch = {
-            open(Screen.YouTubeSearchInput)
+            beginInput(Screen.YouTubeSearchInput)
         },
         onOpenApp = {
             pauseLocalForYouTube()
@@ -1134,6 +1148,9 @@ fun IpodApp(autoplayVideoId: String? = null) {
                             YouTubeNoticeAction.SetApiKey -> {
                                 promptImportAfterKey = true
                                 apiKeyDraft = youtubeApiKey
+                                keyboardVisible = true
+                                keyboardShift = false
+                                keyboardSymbols = false
                                 replaceCurrent(Screen.YouTubeApiKeyInput)
                             }
                             is YouTubeNoticeAction.OpenSong -> {
@@ -1290,7 +1307,10 @@ fun IpodApp(autoplayVideoId: String? = null) {
                     screenScale = screenSize.scale,
                     screenContent = {
                         val busy = youtubeBusy
-                        if (busy != null) {
+                        // Searching keeps the search screen on display and shows
+                        // a small spinner under the query instead of replacing
+                        // the whole display.
+                        if (busy != null && screen != Screen.YouTubeSearchInput) {
                             IpodBusyScreen(
                                 title = titleFor(screen),
                                 message = busy,
@@ -1308,38 +1328,78 @@ fun IpodApp(autoplayVideoId: String? = null) {
                                     modifier = Modifier.fillMaxSize(),
                                 )
 
+                            Screen.YouTubeSearchInput -> IpodInputScreen(
+                                title = "Search",
+                                value = searchQuery,
+                                placeholder = "Song or artist",
+                                hint = if (keyboardVisible) {
+                                    "Tap keys, then Done to pick Search."
+                                } else {
+                                    "Use the wheel to pick Search, or tap the field to type."
+                                },
+                                busyMessage = busy,
+                                keyboardVisible = keyboardVisible,
+                                shift = keyboardShift,
+                                symbols = keyboardSymbols,
+                                rows = rows,
+                                selectedIndex = entry.index,
+                                onValueChange = { searchQuery = it },
+                                onBackspace = { searchQuery = searchQuery.dropLast(1) },
+                                onToggleShift = { keyboardShift = !keyboardShift },
+                                onToggleSymbols = { keyboardSymbols = !keyboardSymbols },
+                                onShowKeyboard = { keyboardVisible = true },
+                                onDone = { keyboardVisible = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+
+                            Screen.YouTubeImportInput -> IpodInputScreen(
+                                title = titleFor(screen),
+                                value = importLink,
+                                placeholder = "…/playlist?list=PL…",
+                                hint = if (keyboardVisible) {
+                                    "Tap keys, then Done to pick Import."
+                                } else {
+                                    "Use the wheel to pick Import, or tap the field to type."
+                                },
+                                keyboardVisible = keyboardVisible,
+                                shift = keyboardShift,
+                                symbols = keyboardSymbols,
+                                rows = rows,
+                                selectedIndex = entry.index,
+                                onValueChange = { importLink = it },
+                                onBackspace = { importLink = importLink.dropLast(1) },
+                                onToggleShift = { keyboardShift = !keyboardShift },
+                                onToggleSymbols = { keyboardSymbols = !keyboardSymbols },
+                                onShowKeyboard = { keyboardVisible = true },
+                                onDone = { keyboardVisible = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+
+                            Screen.YouTubeApiKeyInput -> IpodInputScreen(
+                                title = titleFor(screen),
+                                value = apiKeyDraft,
+                                placeholder = "AIza…",
+                                hint = if (keyboardVisible) {
+                                    "Tap keys, then Done to pick Save."
+                                } else {
+                                    "Use the wheel to pick Save, or tap the field to type."
+                                },
+                                keyboardVisible = keyboardVisible,
+                                shift = keyboardShift,
+                                symbols = keyboardSymbols,
+                                rows = rows,
+                                selectedIndex = entry.index,
+                                onValueChange = { apiKeyDraft = it },
+                                onBackspace = { apiKeyDraft = apiKeyDraft.dropLast(1) },
+                                onToggleShift = { keyboardShift = !keyboardShift },
+                                onToggleSymbols = { keyboardSymbols = !keyboardSymbols },
+                                onShowKeyboard = { keyboardVisible = true },
+                                onDone = { keyboardVisible = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+
                             else -> {
                                 val header: (@Composable (Dp) -> Unit)? = when (screen) {
-                                    Screen.YouTubeSearchInput -> { h ->
-                                        IpodInputHeader(
-                                            value = searchQuery,
-                                            onValueChange = { searchQuery = it },
-                                            placeholder = "Song or artist",
-                                            hint = "Type, then choose Search. No account needed.",
-                                            height = h,
-                                        )
-                                    }
-
-                                    Screen.YouTubeImportInput -> { h ->
-                                        IpodInputHeader(
-                                            value = importLink,
-                                            onValueChange = { importLink = it },
-                                            placeholder = "…/playlist?list=PL…",
-                                            hint = "Paste a public or unlisted YouTube Music playlist link.",
-                                            height = h,
-                                        )
-                                    }
-
-                                    Screen.YouTubeApiKeyInput -> { h ->
-                                        IpodInputHeader(
-                                            value = apiKeyDraft,
-                                            onValueChange = { apiKeyDraft = it },
-                                            placeholder = "AIza…",
-                                            hint = "YouTube Data API v3 key. Stored only on this device.",
-                                            height = h,
-                                        )
-                                    }
-
                                     is Screen.YouTubeRemoveConfirm -> { h ->
                                         IpodMessageHeader(
                                             message = "\"${screen.playlist.title}\" will be " +
@@ -1355,9 +1415,6 @@ fun IpodApp(autoplayVideoId: String? = null) {
 
                                     else -> null
                                 }
-                                val inputScreen = screen is Screen.YouTubeSearchInput ||
-                                    screen is Screen.YouTubeImportInput ||
-                                    screen is Screen.YouTubeApiKeyInput
                                 IpodMenuScreen(
                                     title = titleFor(screen),
                                     rows = rows,
@@ -1366,7 +1423,7 @@ fun IpodApp(autoplayVideoId: String? = null) {
                                     splitScreen = splitScreen,
                                     modifier = Modifier.fillMaxSize(),
                                     header = header,
-                                    headerFraction = if (inputScreen) 0.30f else 0.42f,
+                                    headerFraction = 0.42f,
                                 )
                             }
                         }

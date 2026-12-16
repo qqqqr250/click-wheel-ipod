@@ -9,11 +9,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,8 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -46,17 +46,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -124,62 +125,253 @@ fun IpodMenuScreen(
 }
 
 @Composable
-fun IpodInputHeader(
+fun IpodInputScreen(
+    title: String,
     value: String,
-    onValueChange: (String) -> Unit,
     placeholder: String,
     hint: String,
-    height: Dp,
+    busyMessage: String? = null,
+    keyboardVisible: Boolean,
+    shift: Boolean,
+    symbols: Boolean,
+    rows: List<MenuRow>,
+    selectedIndex: Int,
+    onValueChange: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onToggleShift: () -> Unit,
+    onToggleSymbols: () -> Unit,
+    onShowKeyboard: () -> Unit,
+    onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val fieldH = height * 0.46f
-    val fieldShape = RoundedCornerShape(fieldH * 0.20f)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .height(height)
-            .padding(horizontal = height * 0.10f, vertical = height * 0.06f),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(fieldH)
-                .clip(fieldShape)
-                .background(IpodColors.Divider)
-                .border(1.dp, IpodColors.SelectBottom.copy(alpha = 0.55f), fieldShape)
-                .padding(horizontal = fieldH * 0.22f),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    color = IpodColors.ScreenDim.copy(alpha = 0.75f),
-                    fontSize = (fieldH.value * 0.40f).sp,
-                )
+    val battery = rememberBatteryLevel()
+    val playing = com.ipod.player.player.Player.isPlaying
+    BoxWithConstraints(modifier.background(IpodColors.ScreenBg)) {
+        val w = maxWidth
+        val h = maxHeight
+        val statusH = h * 0.155f
+        val fieldAreaH = h * 0.235f
+        val keyboardH = h - statusH - fieldAreaH
+        Column(Modifier.fillMaxSize()) {
+            StatusBar(title, playing, battery, statusH)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .height(fieldAreaH)
+                    .padding(horizontal = w * 0.045f, vertical = fieldAreaH * 0.06f),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val fieldH = fieldAreaH * 0.54f
+                val shape = RoundedCornerShape(fieldH * 0.20f)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(fieldH)
+                        .clip(shape)
+                        .background(IpodColors.Divider)
+                        .border(1.dp, IpodColors.SelectBottom.copy(alpha = 0.55f), shape)
+                        .clickable { onShowKeyboard() }
+                        .padding(horizontal = fieldH * 0.22f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    val fontSize = (fieldH.value * 0.42f).sp
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            color = IpodColors.ScreenDim.copy(alpha = 0.75f),
+                            fontSize = fontSize,
+                            maxLines = 1,
+                        )
+                    } else {
+                        val shown = if (value.length > 34) "…" + value.takeLast(33) else value
+                        Text(
+                            text = buildAnnotatedString {
+                                append(shown)
+                                if (keyboardVisible) {
+                                    withStyle(SpanStyle(color = IpodColors.SelectBottom)) {
+                                        append("|")
+                                    }
+                                }
+                            },
+                            color = IpodColors.ScreenText,
+                            fontSize = fontSize,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(fieldAreaH * 0.08f))
+                if (busyMessage != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(fieldAreaH * 0.06f),
+                    ) {
+                        val spinner = (fieldAreaH.value * 0.22f).dp
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(spinner),
+                            color = IpodColors.SelectBottom,
+                            strokeWidth = 2.dp,
+                        )
+                        Text(
+                            text = busyMessage,
+                            color = IpodColors.SelectBottom,
+                            fontSize = (fieldAreaH.value * 0.15f).sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = hint,
+                        color = IpodColors.ScreenDim,
+                        fontSize = (fieldAreaH.value * 0.15f).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = IpodColors.ScreenText,
-                    fontSize = (fieldH.value * 0.40f).sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                cursorBrush = SolidColor(IpodColors.SelectBottom),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (keyboardVisible) {
+                InAppKeyboard(
+                    shift = shift,
+                    symbols = symbols,
+                    onKey = { onValueChange(value + it) },
+                    onBackspace = onBackspace,
+                    onToggleShift = onToggleShift,
+                    onToggleSymbols = onToggleSymbols,
+                    onSpace = { onValueChange(value + " ") },
+                    onDone = onDone,
+                    modifier = Modifier.fillMaxWidth().height(keyboardH),
+                )
+            } else {
+                val visible = min(rows.size, 4)
+                val rowH = if (visible > 0) keyboardH / visible else keyboardH
+                for (i in 0 until visible) {
+                    MenuRowView(
+                        row = rows[i],
+                        selected = i == selectedIndex,
+                        rowHeight = rowH,
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(height * 0.06f))
+    }
+}
+
+@Composable
+fun InAppKeyboard(
+    shift: Boolean,
+    symbols: Boolean,
+    onKey: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onToggleShift: () -> Unit,
+    onToggleSymbols: () -> Unit,
+    onSpace: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val gap = 4.dp
+        val rowH = (maxHeight - gap * 5) / 4
+        val small = (rowH.value * 0.33f).sp
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            if (!symbols) {
+                listOf(
+                    listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+                    listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
+                ).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        row.forEach { ch ->
+                            val label = if (shift) ch.uppercase() else ch
+                            IpodKey(label, 1f, rowH) { onKey(label) }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    IpodKey("Shift", 1.4f, rowH, active = shift, fontSize = small, onClick = onToggleShift)
+                    listOf("z", "x", "c", "v", "b", "n", "m").forEach { ch ->
+                        val label = if (shift) ch.uppercase() else ch
+                        IpodKey(label, 1f, rowH) { onKey(label) }
+                    }
+                    IpodKey("DEL", 1.5f, rowH, fontSize = small, onClick = onBackspace)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    IpodKey("123", 1.4f, rowH, fontSize = small, onClick = onToggleSymbols)
+                    IpodKey("space", 5.2f, rowH, fontSize = small, onClick = onSpace)
+                    IpodKey("Done", 2.0f, rowH, primary = true, fontSize = small, onClick = onDone)
+                }
+            } else {
+                listOf(
+                    listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+                    listOf("-", "_", "=", "+", "/", ":", ";", "?", "!", "'"),
+                ).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        row.forEach { ch ->
+                            IpodKey(ch, 1f, rowH) { onKey(ch) }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    IpodKey("DEL", 1.5f, rowH, fontSize = small, onClick = onBackspace)
+                    listOf(".", ",", "@", "#", "$", "%", "&", "*").forEach { ch ->
+                        IpodKey(ch, 1f, rowH) { onKey(ch) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    IpodKey("ABC", 1.4f, rowH, fontSize = small, onClick = onToggleSymbols)
+                    IpodKey("space", 5.2f, rowH, fontSize = small, onClick = onSpace)
+                    IpodKey("Done", 2.0f, rowH, primary = true, fontSize = small, onClick = onDone)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.IpodKey(
+    label: String,
+    weight: Float,
+    rowHeight: Dp,
+    primary: Boolean = false,
+    active: Boolean = false,
+    fontSize: TextUnit? = null,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(rowHeight * 0.22f)
+    val background = when {
+        primary -> IpodColors.SelectBottom
+        active -> IpodColors.SelectTop
+        else -> IpodColors.Divider
+    }
+    val foreground = if (primary || active) IpodColors.SelectText else IpodColors.ScreenText
+    Box(
+        Modifier
+            .weight(weight)
+            .height(rowHeight)
+            .clip(shape)
+            .background(background)
+            .clickable {
+                WheelSound.play()
+                WheelHaptics.tick()
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            text = hint,
-            color = IpodColors.ScreenDim,
-            fontSize = (height.value * 0.112f).sp,
-            lineHeight = (height.value * 0.145f).sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            text = label,
+            color = foreground,
+            fontSize = fontSize ?: (rowHeight.value * 0.46f).sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
         )
     }
 }
