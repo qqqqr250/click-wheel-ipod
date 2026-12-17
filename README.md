@@ -4,12 +4,12 @@
   <img src="docs/screenshot-now-playing.png" width="320" alt="Now Playing" />
 </p>
 
-# iPod for Android
+# iPod for Android and iOS
 
 [![Latest release](https://img.shields.io/github/v/release/qqqqr250/click-wheel-ipod?display_name=tag&sort=semver)](https://github.com/qqqqr250/click-wheel-ipod/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/qqqqr250/click-wheel-ipod)](LICENSE)
 
-A classic click-wheel iPod music player for Android — built with Kotlin and Jetpack Compose.
+A classic click-wheel iPod music player — the Android app is built with Kotlin and Jetpack Compose, and there is a SwiftUI port for iPhone and iPad in [`ios/`](ios).
 
 ## Install
 
@@ -185,6 +185,42 @@ stays signed in.
 
 Android may ask you to allow **install unknown apps** for the iPod the first
 time; the app offers to open that setting and continues when you come back.
+
+## iOS version
+
+The native iOS port lives in [`ios/`](ios) and uses Swift and SwiftUI (iOS 16+).
+It brings over the classic iPod experience:
+
+- **Click wheel & menus** — drag the ring to scroll, press MENU / ◀◀ / ▶▶ / ▶❙❙ and the centre button; classic Music menus, Now Playing and Cover Flow (Original / Big)
+- **Themes & device colours** — Silver, Black, Blue, Pink and Green bodies with Light or Dark screens, wheel size/sensitivity, screen size, split-screen previews, Full Screen and Immersive Mode
+- **Settings & tutorial** — click-wheel sounds, haptics, shuffle, repeat, sleep timer, first-run tutorial and reset settings
+- **Local music** — reads songs from the system Music library (MediaPlayer) and plays them with background audio and lock-screen controls
+- **YouTube Music** — public search and streaming in the iPod with no account, with an in-app keyboard and no pop-up dialogs
+- **Optional Google sign-in** — sign in through an in-app page to play the playlists in your own YouTube Music library; cookies live in the Keychain (this-device-only) and are only sent to YouTube Music hosts. Imported public playlists keep working without an account
+- **Playback diagnostics** — an in-screen log with a system Share button
+
+### Build and run on iOS
+
+The Xcode project is `ios/iPod.xcodeproj` (scheme **iPod**, bundle id `com.ipod.player`). It uses synchronized folders, so new files added under `ios/iPod` are picked up automatically.
+
+1. Open `ios/iPod.xcodeproj` in **Xcode 16 or later** on a Mac.
+2. Select the **iPod** target → Signing & Capabilities, choose your Apple Developer team and, if needed, change the bundle identifier to one you own.
+3. Connect an iPhone or iPad running **iOS 16 or later** (or pick a simulator), then press **Run**.
+4. To make an installable build: **Product → Archive**, then **Distribute App** (Development, Ad Hoc, TestFlight/App Store). An unsigned simulator build needs no team. Building from the command line also works:
+
+```bash
+xcodebuild -project ios/iPod.xcodeproj -scheme iPod \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/iPod.xcarchive archive
+```
+
+**Status:** this port was written on Linux, where no Swift compiler or Xcode is available, so it has **not been compiled or tested yet**. Treat the first Xcode build as unverified; small compiler or runtime fixes may be needed on the Mac.
+
+### iOS limitations
+
+- **Updates** — iOS does not allow an app to download and install its own update. **Settings → Software Update** checks GitHub for releases tagged `ios-*` or carrying an `.ipa` asset and opens the release page; install the new build over the old one via Xcode, TestFlight or the App Store, which keeps settings, imported playlists and the Keychain sign-in. The in-place APK updater is Android-only.
+- **YouTube playback** — tracks stream from direct audio URLs resolved through YouTube's InnerTube player. The SABR / WebView token fallback used on Android is not ported, so some tracks may refuse to stream and show an in-screen notice with an option to open YouTube Music instead.
+- **Google sign-in** — the sign-in page runs in an in-app `WKWebView`. Google may reject embedded browsers for some accounts ("This browser or app may not be secure"). Search, streaming and imported playlists never require sign-in.
 
 ## Build
 
