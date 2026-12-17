@@ -135,8 +135,11 @@ the app then reads the same private web endpoints the Music site uses. There is
 no Google Cloud project and no API key.
 
 The Google session cookies stay in the app's private storage and are only sent
-to `music.youtube.com`. **Sign Out** on the playlists screen deletes them. Search
-and playback keep working without signing in at all.
+to `music.youtube.com`; only YouTube-scoped cookies are included, never the
+google.com account cookies, and requests use YouTube's current combined
+SAPISIDHASH/SAPISID1PHASH/SAPISID3PHASH authorization. **Sign Out** on the
+playlists screen deletes them. Search and playback keep working without signing
+in at all.
 
 If Google ever rejects the saved session, the iPod re-reads the fresh cookies
 from the sign-in session and retries once before showing **Sign in again**. It

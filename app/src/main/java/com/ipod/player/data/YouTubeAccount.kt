@@ -56,9 +56,17 @@ object YouTubeAccount {
         prefs(context).getBoolean(KEY_EXPIRED, false) &&
             hasSession(cookieHeader(context))
 
-    /** Google's newer web sessions use __Secure-3PAPISID; older ones use SAPISID. */
+    /**
+     * A real Google web session has LOGIN_INFO plus at least one SAPISID
+     * variant. Google leaves rotated SAPISID cookies behind after a session
+     * ends, but clears LOGIN_INFO, so checking cookies alone can treat a dead
+     * session as signed in.
+     */
     fun hasSession(cookies: String): Boolean =
-        cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID=")
+        cookieValue(cookies, "LOGIN_INFO") != null &&
+            (cookieValue(cookies, "SAPISID") != null ||
+                cookieValue(cookies, "__Secure-1PAPISID") != null ||
+                cookieValue(cookies, "__Secure-3PAPISID") != null)
 
     /** True when cookies for a Google account are still stored, expired or not. */
     fun hasSavedSession(context: Context): Boolean = hasSession(cookieHeader(context))
@@ -115,8 +123,6 @@ object YouTubeAccount {
             val urls = listOf(
                 "https://music.youtube.com",
                 "https://www.youtube.com",
-                "https://accounts.google.com",
-                "https://www.google.com",
             )
             for (part in cookies.split(';')) {
                 val cookie = part.trim()
@@ -168,11 +174,12 @@ object YouTubeAccount {
     fun harvestCookies(): String {
         val manager = CookieManager.getInstance()
         val seen = LinkedHashMap<String, String>()
+        // Only the cookies a browser would send to YouTube, not the Google
+        // account cookies from google.com, which do not belong in a request
+        // to music.youtube.com and can interfere with its session handling.
         for (url in listOf(
             "https://music.youtube.com",
             "https://www.youtube.com",
-            "https://accounts.google.com",
-            "https://www.google.com",
         )) {
             val raw = runCatching { manager.getCookie(url) }.getOrNull().orEmpty()
             for (part in raw.split(';')) {
@@ -250,7 +257,9 @@ object YouTubeAccount {
                 if (playlists.isEmpty() && signedInFlag(page) == "0") {
                     Diag.w(
                         "YouTubeAccount",
-                        "library rejected: signed_in=0 cookies=${cookieNames(cookies)}",
+                        "library rejected: signed_in=0 " +
+                            "cookies=${cookieNames(cookies)} " +
+                            "body=${page.toString().replace('\n', ' ').take(240)}",
                     )
                     throw YouTubeAuthException(
                         "Google did not accept the saved session. " +
@@ -436,15 +445,29 @@ object YouTubeAccount {
     }
 
     private fun authHeader(cookies: String): String? {
-        // Google's current web sessions authenticate with __Secure-3PAPISID.
-        val sapisid = cookieValue(cookies, "__Secure-3PAPISID")
-            ?: cookieValue(cookies, "SAPISID")
-            ?: return null
+        // Current YouTube web requests authorize with SAPISIDHASH (SAPISID),
+        // SAPISID1PHASH (__Secure-1PAPISID) and SAPISID3PHASH
+        // (__Secure-3PAPISID) together. Sending all available hashes keeps
+        // fresh sessions working across Google's rotating cookie variants.
         val timestamp = System.currentTimeMillis() / 1000
-        val digest = MessageDigest.getInstance("SHA-1")
-            .digest("$timestamp $sapisid https://music.youtube.com".toByteArray())
+        val origin = "https://music.youtube.com"
+        fun hash(value: String): String = MessageDigest.getInstance("SHA-1")
+            .digest("$timestamp $value $origin".toByteArray())
             .joinToString("") { "%02x".format(it) }
-        return "SAPISIDHASH ${timestamp}_$digest"
+
+        val parts = ArrayList<String>(3)
+        val primary = cookieValue(cookies, "SAPISID")
+            ?: cookieValue(cookies, "__Secure-3PAPISID")
+        if (primary != null) {
+            parts += "SAPISIDHASH ${timestamp}_${hash(primary)}"
+        }
+        cookieValue(cookies, "__Secure-1PAPISID")?.let { value ->
+            parts += "SAPISID1PHASH ${timestamp}_${hash(value)}"
+        }
+        cookieValue(cookies, "__Secure-3PAPISID")?.let { value ->
+            parts += "SAPISID3PHASH ${timestamp}_${hash(value)}"
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
     private fun cookieValue(cookies: String, name: String): String? = cookies
